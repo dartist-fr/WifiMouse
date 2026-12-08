@@ -23,6 +23,7 @@ import socket
 import string
 import subprocess
 import sys
+import time
 import webbrowser
 
 # Doit être fait AVANT pynput/mss : coordonnées écran identiques partout (Windows HiDPI)
@@ -38,6 +39,13 @@ from pynput.keyboard import Controller as Keyboard, Key
 from pynput.mouse import Button, Controller as Mouse
 
 try:
+    import screen_brightness_control as sbc
+    HAVE_BRIGHTNESS = os.name == "nt"
+except ImportError:
+    sbc = None
+    HAVE_BRIGHTNESS = False
+
+try:
     import mss
     from PIL import Image, ImageDraw
     HAVE_SCREEN = True
@@ -45,7 +53,7 @@ except ImportError:
     HAVE_SCREEN = False
 
 PORT = 8765
-PIN = f"{random.randint(0, 9999):04d}"
+PIN = f"{secrets.randbelow(1_000_000):06d}"
 ROOT = pathlib.Path(__file__).parent
 TRUSTED_FILE = ROOT / "trusted.json"
 APPS_FILE = ROOT / "apps.json"
@@ -90,6 +98,51 @@ def load_trusted():
 
 
 TRUSTED = load_trusted()
+AUTH_STATE = {}
+
+
+def auth_allowed(ip):
+    now = time.monotonic()
+    state = AUTH_STATE.get(ip)
+    if state is None or now - state["started"] > 60:
+        state = {"started": now, "fails": 0, "blocked_until": 0}
+        AUTH_STATE[ip] = state
+    if now < state["blocked_until"]:
+        return False
+    return True
+
+
+def auth_failed(ip):
+    now = time.monotonic()
+    state = AUTH_STATE.setdefault(ip, {"started": now, "fails": 0, "blocked_until": 0})
+    if now - state["started"] > 60:
+        state.update(started=now, fails=0, blocked_until=0)
+    state["fails"] += 1
+    if state["fails"] >= 5:
+        state["blocked_until"] = now + 60
+
+
+def get_brightness():
+    if not HAVE_BRIGHTNESS:
+        return None
+    try:
+        values = sbc.get_brightness(display=0)
+        if isinstance(values, list):
+            values = values[0] if values else None
+        return int(values) if values is not None else None
+    except Exception:
+        return None
+
+
+def set_brightness(value):
+    if not HAVE_BRIGHTNESS:
+        return False
+    try:
+        sbc.set_brightness(max(0, min(100, int(value))), display=0)
+        return True
+    except Exception as e:
+        print("Erreur luminosité :", e)
+        return False
 
 
 def trust_new_device():
@@ -184,7 +237,7 @@ def handle(d):
     elif t == "up":
         mouse.release(BUTTONS.get(d.get("b"), Button.left))
     elif t == "scroll":
-        mouse.scroll(0, int(d.get("dy", 0)))
+        mouse.scroll(0, max(-12, min(12, int(d.get("dy", 0)))))
     elif t == "text":
         kb.type(str(d.get("s", "")))
     elif t == "hotkey":
@@ -250,6 +303,7 @@ async def ws_handler(request):
     await ws.prepare(request)
     ok, fails = False, 0
     task, cfg = None, {"s": 0.5, "q": 55}
+    client_ip = request.remote or "unknown"
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -260,19 +314,31 @@ async def ws_handler(request):
                 continue
             if not ok:
                 extra = None
+                if not auth_allowed(client_ip):
+                    await ws.send_json({"t": "bad", "locked": True})
+                    await ws.close()
+                    continue
                 if d.get("t") == "auth" and d.get("token") in TRUSTED:
                     extra = {}
                 elif d.get("t") == "auth" and d.get("pin") == PIN:
                     extra = {"token": trust_new_device()}
                 if extra is not None:
+                    AUTH_STATE.pop(client_ip, None)
                     ok = True
+                    brightness = get_brightness()
                     await ws.send_json({"t": "ok", "apps": apps_list(), "host": socket.gethostname(),
-                                        "features": {"screen": HAVE_SCREEN}, **extra})
+                                        "brightness": brightness,
+                                        "features": {"screen": HAVE_SCREEN, "brightness": brightness is not None}, **extra})
                 else:
                     fails += 1
+                    auth_failed(client_ip)
                     await ws.send_json({"t": "bad"})
                     if fails >= 5:
                         await ws.close()
+                continue
+            if d.get("t") == "brightness":
+                if HAVE_BRIGHTNESS:
+                    await asyncio.to_thread(set_brightness, d.get("value", 50))
                 continue
             if d.get("t") == "screen":
                 if not HAVE_SCREEN:
@@ -299,7 +365,7 @@ async def ws_handler(request):
 # ---------------- Fichiers (HTTP) ----------------
 
 def check(request):
-    token = request.headers.get("X-Token") or request.query.get("t")
+    token = request.headers.get("X-Token")
     if token not in TRUSTED:
         raise web.HTTPUnauthorized()
 
@@ -429,7 +495,7 @@ def local_ip():
         s.close()
 
 
-app = web.Application()
+app = web.Application(client_max_size=100 * 1024 * 1024)
 app.add_routes([
     web.get("/", index),
     web.get("/ws", ws_handler),
@@ -444,7 +510,9 @@ if __name__ == "__main__":
     load_apps()
     print("=" * 44)
     print(f"  Adresse : http://{local_ip()}:{PORT}")
-    print(f"  PIN     : {PIN}  (une seule fois par appareil)")
+    print(f"  PIN     : {PIN}  (6 chiffres, une seule fois par appareil)")
+    if not HAVE_BRIGHTNESS:
+        print("  Réglage luminosité indisponible : pip install screen-brightness-control")
     if not HAVE_SCREEN:
         print("  Bureau à distance désactivé : pip install mss pillow")
     print("=" * 44)
