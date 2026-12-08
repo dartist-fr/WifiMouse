@@ -1,0 +1,5 @@
+aiohttp>=3.9,<4
+pynput>=1.7.6
+mss>=9.0
+Pillow>=10.0
+screen-brightness-control>=0.24; platform_system == "Windows"
