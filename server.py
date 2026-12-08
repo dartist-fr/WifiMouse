@@ -1,6 +1,6 @@
 """
 WiFi Mouse maison - serveur PC
-Installation :  pip install aiohttp pynput mss pillow
+Installation :  pip install -r requirements.txt
 Lancement    :  python server.py
 Puis ouvre sur le téléphone (même WiFi) l'adresse affichée.
 Le PIN n'est demandé qu'à la première connexion de chaque appareil.
@@ -17,7 +17,6 @@ import io
 import json
 import os
 import pathlib
-import random
 import secrets
 import socket
 import string
