@@ -1,25 +1,26 @@
 Option Explicit
 
-Dim fso, shell, folder, command, launcher
+Dim fso, shell, folder, command, probe, output, pythonPath
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 
 folder = fso.GetParentFolderName(WScript.ScriptFullName)
 If Right(folder, 1) <> "\" Then folder = folder & "\"
 
-' Le lanceur pyw démarre Python sans créer de fenêtre console.
-Set launcher = shell.Exec("cmd /c where pyw 2>nul")
-If launcher.Status = 0 Then
+' pyw.exe est le lanceur Python sans console fourni avec Python pour Windows.
+Set probe = shell.Exec("cmd /c where pyw 2>nul")
+output = probe.StdOut.ReadAll
+If probe.ExitCode = 0 And Len(Trim(output)) > 0 Then
   command = "pyw -3 " & Chr(34) & folder & "server.py" & Chr(34)
 Else
-  ' Repli : recherche python.exe puis utilise pythonw.exe du même dossier.
-  Set launcher = shell.Exec("cmd /c where python 2>nul")
-  If launcher.Status <> 0 Then
-    MsgBox "Python est introuvable. Lancez d'abord start.bat pour installer Python et les dépendances.", vbExclamation, "WiFiMouse"
+  ' Repli : pythonw.exe situé à côté de python.exe.
+  Set probe = shell.Exec("cmd /c where python 2>nul")
+  output = probe.StdOut.ReadAll
+  If probe.ExitCode <> 0 Or Len(Trim(output)) = 0 Then
+    MsgBox "Python est introuvable. Lancez d'abord start.bat pour vérifier l'installation.", vbExclamation, "WiFiMouse"
     WScript.Quit 1
   End If
-  Dim pythonPath
-  pythonPath = Trim(Split(launcher.StdOut.ReadAll, vbCrLf)(0))
+  pythonPath = Trim(Split(output, vbCrLf)(0))
   pythonPath = Replace(pythonPath, "python.exe", "pythonw.exe")
   If Not fso.FileExists(pythonPath) Then
     MsgBox "pythonw.exe est introuvable. Réinstallez Python en activant le lanceur Python.", vbExclamation, "WiFiMouse"
