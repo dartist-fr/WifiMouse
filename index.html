@@ -116,6 +116,18 @@
   .tile span { display:block; font-size:11px; color:#b9bdd2; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .hint { font-size:12px; color:var(--mut); text-align:center; margin-top:14px; }
 
+  .app-tools { display:flex; gap:8px; margin-bottom:12px; }
+  .app-tools button { flex:1; min-height:38px; border-radius:12px; background:#171922; border:1px solid #303442; color:#dce0f4; font-size:13px; }
+  .app-tools button:active { background:#292d3b; }
+  .app-manager[hidden] { display:none; }
+  .app-section-title { margin:12px 2px 7px; color:#9da4bd; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+  .app-list { display:flex; flex-direction:column; gap:6px; }
+  .app-row { display:flex; align-items:center; gap:8px; padding:9px; background:#11131a; border:1px solid #252936; border-radius:12px; }
+  .app-row .app-name { flex:1; min-width:0; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .app-row .app-kind { color:#8f96ae; font-size:10px; }
+  .app-row button { padding:7px 10px; border-radius:9px; background:#292d3b; color:#e7e9f4; font-size:12px; }
+  .app-row button.remove { color:#ff9b9b; background:#321d24; }
+  #apps-status { min-height:16px; margin:4px 2px 10px; }
   /* Bureau à distance (panneau) */
   .rdbtn { width:128px; height:128px; border-radius:50%; background:#26292f; border:2px solid #3b4050; color:var(--ic);
     display:flex; align-items:center; justify-content:center; margin:6px auto 0; }
@@ -270,8 +282,18 @@
 
     <!-- Applis -->
     <div class="pn" id="p-apps">
+      <div class="app-tools">
+        <button id="apps-scan">↻ Détecter</button>
+        <button id="apps-edit">Gérer les applis</button>
+      </div>
+      <div class="hint" id="apps-status">Les applications du PC seront détectées automatiquement.</div>
+      <div class="app-manager" id="apps-manager" hidden>
+        <div class="app-section-title">Mes applications</div>
+        <div class="app-list" id="apps-selected"></div>
+        <div class="app-section-title">Applications détectées</div>
+        <div class="app-list" id="apps-available"></div>
+      </div>
       <div class="apps" id="apps"></div>
-      <div class="hint">Liste modifiable dans apps.json (à côté de server.py)</div>
     </div>
 
     <!-- Bureau à distance -->
@@ -409,6 +431,7 @@ function connect(pin) {
       if (d.token) localStorage.setItem('wm_token', d.token);
       $('#title').textContent = d.host || 'PC';
       renderApps(d.apps || []);
+      loadAppsCatalog();
       $('#login').style.display = 'none';
       $('#app').style.display = 'flex';
       $('#off').style.display = 'none';
@@ -546,6 +569,73 @@ function renderApps(list) {
     box.appendChild(b);
   });
 }
+
+async function appsRequest(method = 'GET', body = null) {
+  const options = { method, headers: hdr() };
+  if (body) { options.headers = { ...hdr(), 'Content-Type': 'application/json' }; options.body = JSON.stringify(body); }
+  const response = await fetch('/api/apps', options);
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response.json();
+}
+function appRow(app, action, label, extraClass = '') {
+  const row = document.createElement('div'); row.className = 'app-row';
+  const name = document.createElement('div'); name.className = 'app-name';
+  const title = document.createElement('div'); title.textContent = app.name;
+  const kind = document.createElement('div'); kind.className = 'app-kind';
+  kind.textContent = app.kind === 'chrome_pwa' ? 'Application Chrome' : 'Application Windows';
+  name.append(title, kind);
+  const button = document.createElement('button'); button.textContent = label;
+  if (extraClass) button.classList.add(extraClass);
+  button.onclick = action;
+  row.append(name, button);
+  return row;
+}
+function renderAppsManager(data) {
+  const selected = $('#apps-selected'), available = $('#apps-available');
+  selected.innerHTML = ''; available.innerHTML = '';
+  const selectedIds = new Set((data.apps || []).map(a => a.id));
+  (data.apps || []).forEach(app => {
+    const row = appRow(app, async () => {
+      const next = prompt('Nouveau nom pour cette application :', app.name);
+      if (!next || next.trim() === app.name) return;
+      try { await appsRequest('POST', { action: 'rename', name: app.name, new_name: next.trim() }); await loadAppsCatalog(); }
+      catch { $('#apps-status').textContent = 'Impossible de renommer cette application.'; }
+    }, 'Renommer');
+    const remove = document.createElement('button'); remove.textContent = 'Retirer'; remove.className = 'remove';
+    remove.onclick = async () => {
+      if (!confirm('Retirer « ' + app.name + ' » du lanceur ?')) return;
+      try { await appsRequest('POST', { action: 'remove', name: app.name }); await loadAppsCatalog(); }
+      catch { $('#apps-status').textContent = 'Impossible de retirer cette application.'; }
+    };
+    row.append(remove); selected.append(row);
+  });
+  (data.available || []).filter(app => !selectedIds.has(app.id)).forEach(app => {
+    available.append(appRow(app, async () => {
+      try { await appsRequest('POST', { action: 'add', id: app.id }); await loadAppsCatalog(); }
+      catch { $('#apps-status').textContent = 'Impossible d’ajouter cette application.'; }
+    }, 'Ajouter'));
+  });
+  if (!selected.children.length) selected.textContent = 'Aucune application ajoutée.';
+  if (!available.children.length) available.textContent = 'Aucune nouvelle application détectée.';
+  renderApps(data.apps || []);
+}
+async function loadAppsCatalog() {
+  try {
+    const data = await appsRequest();
+    renderAppsManager(data);
+    $('#apps-status').textContent = (data.available || []).length + ' application(s) détectée(s) sur le PC.';
+  } catch {
+    $('#apps-status').textContent = 'Détection indisponible. Vérifie que le serveur WiFiMouse est à jour.';
+  }
+}
+$('#apps-scan').onclick = () => { $('#apps-status').textContent = 'Recherche des applications…'; loadAppsCatalog(); };
+$('#apps-edit').onclick = () => {
+  const manager = $('#apps-manager');
+  manager.hidden = !manager.hidden;
+  $('#apps').style.display = manager.hidden ? 'grid' : 'none';
+  $('#apps-edit').textContent = manager.hidden ? 'Gérer les applis' : 'Terminer';
+  if (!manager.hidden) loadAppsCatalog();
+};
 
 // ================= Onglets du bas =================
 const TABS = [['kb', 'kbgrid'], ['media', 'clapper'], ['apps', 'android'], ['rd', 'rdesk'],
