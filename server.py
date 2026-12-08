@@ -20,6 +20,7 @@ import os
 import pathlib
 import secrets
 import socket
+import ssl
 import string
 import subprocess
 import sys
@@ -57,6 +58,9 @@ PIN = f"{secrets.randbelow(10_000):04d}"
 ROOT = pathlib.Path(__file__).parent
 TRUSTED_FILE = ROOT / "trusted.json"
 APPS_FILE = ROOT / "apps.json"
+CERT_DIR = ROOT / "certs"
+CERT_FILE = CERT_DIR / "server.pfx"
+CERT_PASSWORD_FILE = CERT_DIR / "pfx-password.txt"
 
 DEFAULT_APPS = {
     "Chrome": {"cmd": 'start "" chrome', "icon": "🌐"},
@@ -638,14 +642,46 @@ app.add_routes([
     *[web.get(path, static_handler(f, c)) for path, (f, c) in STATIC.items()],
 ])
 
-if __name__ == "__main__":
-    load_apps()
-    print("=" * 44)
-    print(f"  Adresse : http://{local_ip()}:{PORT}")
-    print(f"  PIN     : {PIN}  (4 chiffres, une seule fois par appareil)")
+async def run_servers():
+    runner = web.AppRunner(app)
+    await runner.setup()
+    http_site = web.TCPSite(runner, "0.0.0.0", PORT)
+    await http_site.start()
+    https_started = False
+    if CERT_FILE.is_file() and CERT_PASSWORD_FILE.is_file():
+        try:
+            password = CERT_PASSWORD_FILE.read_text(encoding="utf-8").strip().encode("utf-8")
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(str(CERT_FILE), password=password)
+            https_site = web.TCPSite(runner, "0.0.0.0", PORT + 1, ssl_context=context)
+            await https_site.start()
+            https_started = True
+        except Exception as exc:
+            print(f"HTTPS indisponible : {exc}")
+    ip = local_ip()
+    print("=" * 54)
+    print(f"  HTTP secours : http://{ip}:{PORT}")
+    if https_started:
+        print(f"  HTTPS PWA    : https://wifimouse.local:{PORT + 1}")
+        print(f"  HTTPS IP     : https://{ip}:{PORT + 1}")
+    else:
+        print("  HTTPS        : non configuré (lance setup_https.bat en administrateur)")
+    print(f"  PIN          : {PIN}  (4 chiffres, une seule fois par appareil)")
     if not HAVE_BRIGHTNESS:
         print("  Réglage luminosité indisponible : pip install screen-brightness-control")
     if not HAVE_SCREEN:
         print("  Bureau à distance désactivé : pip install mss pillow")
-    print("=" * 44)
-    web.run_app(app, host="0.0.0.0", port=PORT, print=None)
+    print("=" * 54)
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    load_apps()
+    try:
+        asyncio.run(run_servers())
+    except KeyboardInterrupt:
+        print("\\nArrêt de WiFiMouse.")
