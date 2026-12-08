@@ -30,6 +30,16 @@ Pour détecter une application Chrome, elle doit être installée dans Chrome et
 
 Installe WiFiMouse comme **application** depuis le menu d'installation de Chrome, et non comme un simple favori ou raccourci d'onglet. Après l'installation, ferme l'onglet Chrome et ouvre WiFiMouse depuis son icône d'application (écran d'accueil Android ou menu des applications Windows). Le manifeste demande l'affichage autonome, sans barre d'adresse. Si tu ouvres l'adresse directement dans un onglet Chrome, la barre du navigateur reste normale et une page web ne peut pas la masquer elle-même.
 
+## Adresse locale HTTPS et Pixel Android
+
+1. Sur le PC, lance `setup_https.bat` et accepte la demande administrateur. Le script crée une autorité locale, un certificat serveur et associe `wifimouse.local` à l’adresse IP actuelle du PC dans le fichier Windows `hosts`.
+2. Dans `certs`, transfère **uniquement** `wifimouse-root-ca.cer` vers ton Pixel 10. Ne transfère jamais `server.pfx` ni `pfx-password.txt` : ils contiennent les éléments privés du serveur.
+3. Sur le Pixel : Paramètres → Sécurité et confidentialité → Autres paramètres de sécurité → Chiffrement et identifiants → Installer un certificat → Certificat CA. Sélectionne le fichier `.cer` et confirme.
+4. Redémarre WiFiMouse avec `start.bat`, puis ouvre `https://wifimouse.local:8766` dans Chrome. Installe l’application depuis Chrome, puis lance-la depuis son icône.
+5. Si le PC change d’adresse IP, relance `setup_https.bat` en administrateur.
+
+Le serveur conserve HTTP sur le port `8765` comme secours. HTTPS utilise le port `8766`. Le nom `.local` est ajouté au fichier `hosts` Windows afin de ne pas dépendre de mDNS. Le Pixel et le PC doivent rester sur le même réseau Wi-Fi. Le certificat racine est propre à cette installation : ne l’installe que sur tes propres appareils.
+
 ## Sécurité
 
 WiFi Mouse est conçu pour un réseau local de confiance. Le serveur écoute sur le réseau local pour être joignable depuis le téléphone ; n'expose pas le port 8765 sur Internet et utilise un réseau Wi-Fi protégé. Les appareils appairés sont enregistrés localement dans `trusted.json`, ignoré par Git. Cette mise à jour retire du dépôt les anciens jetons exposés : après installation, chaque téléphone devra être appairé à nouveau avec le nouveau PIN. Après une première installation, seuls les appareils appairés peuvent utiliser les commandes et les API fichiers. Les tentatives PIN sont limitées avec un blocage temporaire par adresse IP.
