@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
                         .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                         .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,
                             android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType))
-                    val manager = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                    val manager = this@MainActivity.getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                     manager.enqueue(request)
                     Toast.makeText(this@MainActivity, "Téléchargement lancé", Toast.LENGTH_SHORT).show()
                 }
