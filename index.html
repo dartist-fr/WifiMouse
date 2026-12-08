@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WiFi Mouse">
+<title>WiFi Mouse</title>
+<style>
+  :root { --bar:#121212; --ic:#a9aecb; --on:#6f63f6; --open:#40349f; --pill:#101010; --line:#333; --txt:#e8eaf0; --mut:#8b93a5; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:#000; color:#fff; overscroll-behavior:none;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; touch-action:manipulation;
+    user-select:none; -webkit-user-select:none; }
+  svg.ic { width:26px; height:26px; fill:currentColor; flex-shrink:0; }
+
+  /* Connexion */
+  #login { height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:20px; }
+  #login h1 { margin:0; font-size:22px; font-weight:600; }
+  #pin { width:190px; text-align:center; font-size:28px; letter-spacing:8px; padding:10px; background:#111; color:#fff;
+    border:1px solid #333; border-radius:14px; }
+  #go { background:var(--on); color:#fff; padding:13px 34px; border-radius:999px; font-size:16px; }
+  #err { color:#ff6b6b; font-size:14px; min-height:18px; text-align:center; }
+
+  /* Appli */
+  #app { display:none; flex-direction:column; height:100dvh; padding-top:env(safe-area-inset-top); }
+  #off { display:none; background:#7a1f1f; color:#fff; font-size:12px; text-align:center; padding:3px; flex-shrink:0; }
+  header { display:flex; align-items:center; height:56px; padding:0 6px 0 8px; flex-shrink:0; }
+  header .ib { width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+  header .ib:active { background:#222; }
+  #title { flex:1; min-width:0; font-size:21px; font-weight:600; letter-spacing:.02em; padding-left:8px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .chips { display:flex; gap:10px; overflow-x:auto; padding:4px 16px 10px; flex-shrink:0; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { height:40px; padding:0 18px; border-radius:999px; background:var(--pill); border:1.5px solid var(--line);
+    color:#cfd2e0; font-size:15px; letter-spacing:.09em; white-space:nowrap; }
+  .chip:active { background:#26262e; }
+  .chip.add { border:1.5px dashed #c9c9c9; background:transparent; width:94px; padding:0; color:#ddd;
+    display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+
+  #pad { flex:1; min-height:60px; touch-action:none; }
+  #btns { display:grid; grid-template-columns:1.75fr 1fr 1.7fr; gap:4px; height:52px; flex-shrink:0; }
+  #btns button { background:#3c3c3c; border-radius:8px 8px 0 0; }
+  #btns button:first-child { border-top-left-radius:34px; }
+  #btns button:last-child { border-top-right-radius:34px; }
+  #btns button:active { background:#585858; }
+
+  #bar { display:flex; background:var(--bar); height:52px; flex-shrink:0; }
+  #tabs { flex:1; min-width:0; display:flex; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x mandatory; }
+  #tabs::-webkit-scrollbar { display:none; }
+  .tab { flex:0 0 calc(100% / 7); position:relative; color:var(--ic); display:flex; align-items:center;
+    justify-content:center; scroll-snap-align:start; }
+  .tab svg.ic { width:28px; height:28px; transition:transform .12s; }
+  .tab.sel { color:var(--on); }
+  .tab.open { color:var(--open); }
+  .tab.open svg.ic { transform:translateY(-6px); }
+  .tab.open::after { content:""; position:absolute; bottom:9px; left:50%; width:8px; height:8px;
+    border-right:2.5px solid currentColor; border-bottom:2.5px solid currentColor; transform:translateX(-50%) rotate(45deg); }
+  #more-tabs { width:38px; color:var(--ic); display:flex; align-items:center; justify-content:center; }
+
+  #panel { display:none; height:min(44dvh,372px); flex-shrink:0; position:relative; overflow:hidden;
+    padding-bottom:env(safe-area-inset-bottom); }
+  .pn { display:none; height:100%; padding:12px 16px; overflow-y:auto; scrollbar-width:none; }
+  .pn::-webkit-scrollbar { display:none; }
+  .pn.show { display:block; }
+  #p-files.show { display:flex; flex-direction:column; padding:8px 12px; }
+
+  /* Média */
+  .mtop { display:flex; justify-content:space-between; align-items:center; }
+  .mode { position:relative; display:flex; align-items:center; font-size:22px; padding:8px 4px; }
+  .mode select { position:absolute; inset:0; width:100%; opacity:0; font-size:16px; }
+  .tri { border:6px solid transparent; border-top-color:#ccc; margin:8px 0 0 12px; }
+  .mround { display:flex; gap:14px; }
+  .mround button { width:52px; height:52px; border-radius:50%; background:#b0b0b0; color:#1c1c2b;
+    display:flex; align-items:center; justify-content:center; }
+  .mround button:active { background:#d0d0d0; }
+  .dialwrap { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
+  .seek { width:58px; height:58px; color:#7d7fa3; display:flex; align-items:center; justify-content:center; }
+  .seek svg.ic { width:40px; height:40px; }
+  .seek:disabled { opacity:.25; }
+  .dial { position:relative; width:184px; height:184px; border-radius:50%; background:#9d9d9d;
+    box-shadow:0 4px 18px rgba(255,255,255,.07); flex-shrink:0; }
+  .dial button { position:absolute; width:58px; height:58px; color:#1c1c2b; display:flex; align-items:center; justify-content:center; }
+  .dial button:active { background:rgba(0,0,0,.12); border-radius:50%; }
+  .dial button:disabled { opacity:.3; }
+  .dial svg.ic { width:26px; height:26px; }
+  .dial .up { top:6px; left:63px; } .dial .dn { bottom:6px; left:63px; }
+  .dial .lf { left:6px; top:63px; } .dial .rt { right:6px; top:63px; }
+  .dial .mid { left:50%; top:50%; transform:translate(-50%,-50%); width:84px; height:84px; border-radius:50%;
+    background:#4a3fa1; color:#ecebff; box-shadow:0 0 0 8px rgba(120,120,175,.45); }
+  .dial .mid:active { background:#5e51c4; }
+  .dial .mid svg.ic { width:38px; height:38px; }
+
+  /* Web */
+  .icgrid { display:grid; grid-template-columns:repeat(6,1fr); justify-items:center; margin-bottom:8px; }
+  .icgrid button { width:54px; height:54px; color:var(--ic); display:flex; align-items:center; justify-content:center; border-radius:50%; }
+  .icgrid button:active { background:#1d1d26; }
+  .icgrid svg.ic { width:30px; height:30px; }
+  .favs { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px; }
+  .favs .chip { width:100%; padding:0 6px; overflow:hidden; text-overflow:ellipsis; }
+
+  /* Applis */
+  .apps { display:grid; grid-template-columns:repeat(4,1fr); gap:14px 8px; }
+  .tile { display:block; }
+  .tile i { width:54px; height:54px; border-radius:15px; background:hsl(var(--h) 40% 30%); display:flex; align-items:center;
+    justify-content:center; font-size:25px; font-style:normal; margin:0 auto 5px; color:#fff; font-weight:600; }
+  .tile:active i { filter:brightness(1.5); }
+  .tile span { display:block; font-size:11px; color:#b9bdd2; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hint { font-size:12px; color:var(--mut); text-align:center; margin-top:14px; }
+
+  /* Bureau à distance (panneau) */
+  .rdbtn { width:128px; height:128px; border-radius:50%; background:#26292f; border:2px solid #3b4050; color:var(--ic);
+    display:flex; align-items:center; justify-content:center; margin:6px auto 0; }
+  .rdbtn:active { background:#33384a; }
+  .rdbtn svg.ic { width:62px; height:62px; }
+  .seg { display:flex; justify-content:space-between; background:#14161a; border-radius:999px; padding:5px; margin-top:20px; }
+  .seg button { flex:1; padding:11px 4px; border-radius:999px; color:#9aa0b8; font-size:14px; }
+  .seg button.on { color:#8f86ff; background:#1d1f30; }
+
+  /* Touches / alimentation */
+  .kgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .kp { height:44px; border-radius:12px; background:#15171c; border:1px solid #2b2e36; color:#d7daea; font-size:14px;
+    display:flex; align-items:center; justify-content:center; }
+  .kp:active { background:#2a2c3a; }
+  .kp.danger { color:#ff8a8a; }
+  .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .pgrid .kp { height:64px; font-size:16px; }
+
+  /* Fichiers */
+  .fbar { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+  .fb { height:38px; min-width:38px; padding:0 10px; border-radius:12px; background:#15171c; border:1px solid #2b2e36;
+    color:var(--ic); display:flex; align-items:center; justify-content:center; font-size:13px; }
+  .fb svg.ic { width:22px; height:22px; }
+  .fp { flex:1; min-width:0; font-size:12px; color:var(--mut); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #fmsg { font-size:12px; color:var(--mut); min-height:16px; margin:4px 2px 0; flex-shrink:0; }
+  #flist { flex:1; overflow-y:auto; min-height:0; scrollbar-width:none; }
+  .frow { display:flex; align-items:center; gap:8px; padding:9px 4px; border-bottom:1px solid #1d1f26; }
+  .frow .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+  .frow .sz { font-size:11px; color:var(--mut); white-space:nowrap; }
+  .frow .fb { height:32px; min-width:32px; padding:0 6px; }
+
+  /* Bureau à distance (plein écran) */
+  .overlay { position:fixed; inset:0; background:#000; display:none; flex-direction:column; gap:8px; z-index:20;
+    padding:10px; padding-top:max(10px,env(safe-area-inset-top)); padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+  .obar { display:flex; gap:8px; align-items:center; flex-shrink:0; }
+  .obar .fb { height:44px; padding:0 16px; font-size:14px; }
+  .obar .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--mut); }
+  #scr-box { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; background:#050505;
+    border-radius:12px; touch-action:none; overflow:hidden; }
+  #scr-cv { max-width:100%; max-height:100%; }
+
+  /* Feuilles du bas */
+  #sheet-bg { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-end; z-index:30; }
+  #sheet { width:100%; background:#1c1d24; border-radius:22px 22px 0 0; padding:10px 8px calc(12px + env(safe-area-inset-bottom)); }
+  .srow { display:block; width:100%; text-align:left; padding:16px 18px; font-size:17px; color:#eceefc; border-radius:12px; }
+  .srow:active { background:#2a2c38; }
+  .sset { padding:10px 18px; font-size:14px; color:#c9cde0; }
+  .sset input { width:100%; accent-color:var(--on); margin-top:8px; }
+
+  #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; border:0; padding:0; font-size:16px; }
+</style>
+</head>
+<body>
+
+<!-- Icônes -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 7c-3.2 0-6.1 1.9-7.5 5 1.4 3.1 4.3 5 7.5 5s6.1-1.9 7.5-5C18.1 8.9 15.2 7 12 7zm0 8.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4zm0-5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"/><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-rew" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></symbol>
+  <symbol id="i-pp" viewBox="0 0 24 24"><path d="M4 4l11 8-11 8z"/><path d="M17 4h3.5v16H17z"/></symbol>
+  <symbol id="i-replay5" viewBox="0 0 24 24"><path d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">5</text></symbol>
+  <symbol id="i-fwd5" viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">5</text></symbol>
+  <symbol id="i-kbgrid" viewBox="0 0 24 24"><path d="M1 4h3.4v3.4H1zm5.4 0h3.4v3.4H6.4zm5.4 0h3.4v3.4h-3.4zm5.4 0h3.4v3.4h-3.4zM1 9.5h3.4v3.4H1zm5.4 0h3.4v3.4H6.4zm5.4 0h3.4v3.4h-3.4zm5.4 0h3.4v3.4h-3.4zM20.9 4H23v3.4h-2.1zM20.9 9.5H23v3.4h-2.1zM1 15.5h22v3.8H1z"/></symbol>
+  <symbol id="i-clapper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4zM10 11v6l5-3z"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 11c0-3.3 2.7-6 6-6s6 2.7 6 6v7c0 1.1-.9 2-2 2H8c-1.1 0-2-.9-2-2zm3.3-1.2a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zm5.4 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z"/><path d="M8.2 5.2 6.6 2.8M15.8 5.2l1.6-2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 11.5c0-.6.4-1 1-1s1 .4 1 1V17c0 .6-.4 1-1 1s-1-.4-1-1zm16 0c0-.6.4-1 1-1s1 .4 1 1V17c0 .6-.4 1-1 1s-1-.4-1-1z"/></symbol>
+  <symbol id="i-rdesk" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM11 6l7 5.2-3.2.7 1.8 3.1-1.5.9-1.8-3.1L11 14z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+  <symbol id="i-planet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.2"/><ellipse cx="12" cy="12" rx="10.8" ry="3.9" transform="rotate(-28 12 12)" fill="none" style="stroke:var(--bar)" stroke-width="4.2"/><ellipse cx="12" cy="12" rx="10.8" ry="3.9" transform="rotate(-28 12 12)" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
+  <symbol id="i-chevl" viewBox="0 0 24 24"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+  <symbol id="i-addtab" viewBox="0 0 24 24"><path d="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></symbol>
+  <symbol id="i-zout" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM7 9h5v1H7z"/></symbol>
+  <symbol id="i-zin" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zm2.5-4h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></symbol>
+  <symbol id="i-openwin" viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h4v-2H5V8h14v10h-4v2h4c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm-7 6l-4 4h3v6h2v-6h3l-4-4z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+</svg>
+
+<div id="login">
+  <h1>WiFi Mouse</h1>
+  <input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" autocomplete="off">
+  <button id="go">Connexion</button>
+  <div id="err"></div>
+</div>
+
+<div id="app">
+  <div id="off">Connexion perdue, reconnexion…</div>
+  <header>
+    <button class="ib" id="h-back" aria-label="Déconnecter"><svg class="ic"><use href="#i-back"/></svg></button>
+    <div id="title">PC</div>
+    <button class="ib" id="h-copy" aria-label="Copier / coller"><svg class="ic"><use href="#i-copy"/></svg></button>
+    <button class="ib" id="h-eye" aria-label="Voir l'écran"><svg class="ic"><use href="#i-eye"/></svg></button>
+    <button class="ib" id="h-more" aria-label="Menu"><svg class="ic"><use href="#i-more"/></svg></button>
+  </header>
+
+  <div class="chips" id="shortcuts"></div>
+  <div id="pad"></div>
+  <div id="btns">
+    <button data-click="left" aria-label="Clic gauche"></button>
+    <button data-click="middle" aria-label="Clic milieu"></button>
+    <button data-click="right" aria-label="Clic droit"></button>
+  </div>
+
+  <div id="bar">
+    <div id="tabs"></div>
+    <button id="more-tabs" aria-label="Plus"><svg class="ic"><use href="#i-chev"/></svg></button>
+  </div>
+
+  <div id="panel">
+    <!-- Média -->
+    <div class="pn" id="p-media">
+      <div class="mtop">
+        <label class="mode"><span id="modeTxt">Youtube</span><i class="tri"></i>
+          <select id="mode">
+            <option value="sys">Système</option>
+            <option value="yt">Youtube</option>
+            <option value="nf">Netflix</option>
+            <option value="vlc">VLC</option>
+          </select>
+        </label>
+        <div class="mround">
+          <button id="m-close" aria-label="Fermer"><svg class="ic"><use href="#i-close"/></svg></button>
+          <button id="m-full" aria-label="Plein écran"><svg class="ic"><use href="#i-full"/></svg></button>
+          <button id="m-mute" aria-label="Muet"><svg class="ic"><use href="#i-mute"/></svg></button>
+        </div>
+      </div>
+      <div class="dialwrap">
+        <button class="seek" id="m-b5" aria-label="Reculer de 5 s"><svg class="ic"><use href="#i-replay5"/></svg></button>
+        <div class="dial">
+          <button class="up" id="m-vup" aria-label="Volume +"><svg class="ic"><use href="#i-plus"/></svg></button>
+          <button class="dn" id="m-vdn" aria-label="Volume −"><svg class="ic"><use href="#i-minus"/></svg></button>
+          <button class="lf" id="m-prev" aria-label="Précédent"><svg class="ic"><use href="#i-rew"/></svg></button>
+          <button class="rt" id="m-next" aria-label="Suivant"><svg class="ic"><use href="#i-fwd"/></svg></button>
+          <button class="mid" id="m-play" aria-label="Lecture / pause"><svg class="ic"><use href="#i-pp"/></svg></button>
+        </div>
+        <button class="seek" id="m-f5" aria-label="Avancer de 5 s"><svg class="ic"><use href="#i-fwd5"/></svg></button>
+      </div>
+    </div>
+
+    <!-- Applis -->
+    <div class="pn" id="p-apps">
+      <div class="apps" id="apps"></div>
+      <div class="hint">Liste modifiable dans apps.json (à côté de server.py)</div>
+    </div>
+
+    <!-- Bureau à distance -->
+    <div class="pn" id="p-rd">
+      <button class="rdbtn" id="rd-go" aria-label="Ouvrir le bureau à distance"><svg class="ic"><use href="#i-rdesk"/></svg></button>
+      <div class="seg" id="rd-seg">
+        <button data-o="h">Écran horizontal</button>
+        <button data-o="v">Écran vertical</button>
+        <button data-o="auto">Automatique</button>
+      </div>
+    </div>
+
+    <!-- Fichiers -->
+    <div class="pn" id="p-files">
+      <div class="fbar">
+        <button class="fb" id="f-up" aria-label="Dossier parent"><svg class="ic"><use href="#i-up"/></svg></button>
+        <button class="fb" id="f-pc">PC</button>
+        <div class="fp" id="fpath"></div>
+        <button class="fb" id="f-send" aria-label="Envoyer des fichiers"><svg class="ic"><use href="#i-upload"/></svg></button>
+        <input type="file" id="f-in" multiple style="display:none">
+      </div>
+      <div id="fmsg"></div>
+      <div id="flist"></div>
+    </div>
+
+    <!-- Web -->
+    <div class="pn" id="p-web">
+      <div class="icgrid">
+        <button data-hot="alt+left" aria-label="Précédent"><svg class="ic"><use href="#i-chevl"/></svg></button>
+        <button data-hot="alt+home" aria-label="Accueil"><svg class="ic"><use href="#i-home"/></svg></button>
+        <button data-hot="alt+right" aria-label="Suivant"><svg class="ic"><use href="#i-chev"/></svg></button>
+        <button data-hot="f5" aria-label="Recharger"><svg class="ic"><use href="#i-reload"/></svg></button>
+        <button data-hot="ctrl+t" aria-label="Nouvel onglet"><svg class="ic"><use href="#i-addtab"/></svg></button>
+        <button data-hot="ctrl+w" aria-label="Fermer l'onglet"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="icgrid">
+        <button data-hot="ctrl+-" aria-label="Zoom −"><svg class="ic"><use href="#i-zout"/></svg></button>
+        <button data-hot="ctrl+=" aria-label="Zoom +"><svg class="ic"><use href="#i-zin"/></svg></button>
+        <button data-hot="ctrl+n" aria-label="Nouvelle fenêtre"><svg class="ic"><use href="#i-openwin"/></svg></button>
+      </div>
+      <div class="favs" id="favs"></div>
+    </div>
+
+    <!-- Touches -->
+    <div class="pn" id="p-keys">
+      <div class="kgrid">
+        <button class="kp" data-hot="esc">Échap</button>
+        <button class="kp" data-hot="tab">Tab</button>
+        <button class="kp" data-hot="delete">Suppr</button>
+        <button class="kp" data-hot="backspace">⌫</button>
+        <button class="kp" data-hot="left">◀</button>
+        <button class="kp" data-hot="up">▲</button>
+        <button class="kp" data-hot="down">▼</button>
+        <button class="kp" data-hot="right">▶</button>
+        <button class="kp" data-hot="enter">Entrée</button>
+        <button class="kp" data-hot="space">Espace</button>
+        <button class="kp" data-hot="home">Début</button>
+        <button class="kp" data-hot="end">Fin</button>
+        <button class="kp" data-hot="ctrl+c">Copier</button>
+        <button class="kp" data-hot="ctrl+v">Coller</button>
+        <button class="kp" data-hot="ctrl+a">Tout</button>
+        <button class="kp" data-hot="ctrl+z">Annuler</button>
+        <button class="kp" data-hot="f5">F5</button>
+        <button class="kp" data-hot="f11">F11</button>
+        <button class="kp" data-hot="alt+tab">Alt+Tab</button>
+        <button class="kp" data-hot="win">Win</button>
+      </div>
+    </div>
+
+    <!-- Alimentation -->
+    <div class="pn" id="p-power">
+      <div class="pgrid">
+        <button class="kp" data-power="lock">Verrouiller</button>
+        <button class="kp" data-power="sleep">Veille</button>
+        <button class="kp danger" data-power="restart">Redémarrer</button>
+        <button class="kp danger" data-power="shutdown">Éteindre</button>
+      </div>
+      <button class="kp" data-power="cancel" style="width:100%;margin-top:10px">Annuler l'arrêt programmé</button>
+      <div class="hint">Redémarrer / éteindre : délai de 10 secondes</div>
+    </div>
+  </div>
+</div>
+
+<!-- Bureau à distance plein écran -->
+<div class="overlay" id="scr">
+  <div class="obar">
+    <button class="fb" id="scr-x"><svg class="ic"><use href="#i-close"/></svg></button>
+    <button class="fb" id="scr-q">Qualité</button>
+    <button class="fb" id="scr-k"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+    <div class="grow">Viser · toucher = clic · maintenir = glisser · 2 doigts = défiler</div>
+  </div>
+  <div id="scr-box"><canvas id="scr-cv" width="16" height="9"></canvas></div>
+</div>
+
+<div id="sheet-bg"><div id="sheet"></div></div>
+
+<input id="kbin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const $ = s => document.querySelector(s);
+const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const kbin = $('#kbin');
+const ico = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
+let curPath = null, parentPath = null;
+let ws, authed = false, features = {}, manual = false, retry = null;
+
+function send(o) { if (ws && ws.readyState === 1 && authed) ws.send(JSON.stringify(o)); }
+const hot = s => send({ t: 'hotkey', keys: s.toLowerCase().split('+').filter(Boolean) });
+
+// ================= Connexion (PIN une seule fois, ensuite jeton) =================
+function showLogin(msg) {
+  $('#app').style.display = 'none';
+  $('#login').style.display = 'flex';
+  $('#err').textContent = msg || '';
+  const hasToken = !!localStorage.getItem('wm_token');
+  $('#pin').style.display = hasToken ? 'none' : 'block';
+  $('#go').textContent = hasToken ? 'Reconnecter' : 'Connexion';
+}
+
+function connect(pin) {
+  clearTimeout(retry);
+  manual = false;
+  const token = localStorage.getItem('wm_token') || '';
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token, pin: pin || '' }));
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') { drawFrame(e.data); return; }
+    const d = JSON.parse(e.data);
+    if (d.t === 'ok') {
+      authed = true;
+      features = d.features || {};
+      if (d.token) localStorage.setItem('wm_token', d.token);
+      $('#title').textContent = d.host || 'PC';
+      renderApps(d.apps || []);
+      $('#login').style.display = 'none';
+      $('#app').style.display = 'flex';
+      $('#off').style.display = 'none';
+      if ($('#scr').style.display === 'flex') scrCfg(true);
+    } else if (d.t === 'bad') {
+      localStorage.removeItem('wm_token');
+      manual = true;
+      showLogin(pin ? 'PIN incorrect' : 'Saisis le PIN affiché sur le PC');
+    }
+  };
+  ws.onclose = () => {
+    const was = authed; authed = false;
+    if (manual) return;
+    if (was) $('#off').style.display = 'block';
+    else if (localStorage.getItem('wm_token') && $('#app').style.display !== 'flex') showLogin('Serveur injoignable, nouvel essai…');
+    if (localStorage.getItem('wm_token')) retry = setTimeout(() => connect(), 2000);
+  };
+}
+$('#go').onclick = () => { $('#err').textContent = ''; connect($('#pin').value.trim()); };
+$('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
+function disconnect() { manual = true; authed = false; clearTimeout(retry); try { ws.close(); } catch {} showLogin('Déconnecté'); }
+if (localStorage.getItem('wm_token')) connect(); else showLogin('');
+
+// ================= Feuilles du bas =================
+function sheet(fill) {
+  const s = $('#sheet'); s.innerHTML = ''; fill(s); $('#sheet-bg').style.display = 'flex';
+}
+function closeSheet() { $('#sheet-bg').style.display = 'none'; }
+$('#sheet-bg').addEventListener('click', e => { if (e.target.id === 'sheet-bg') closeSheet(); });
+function srow(label, fn) {
+  const b = document.createElement('button');
+  b.className = 'srow'; b.textContent = label;
+  b.onclick = () => { closeSheet(); fn(); };
+  return b;
+}
+
+let SENS = parseFloat(localStorage.getItem('wm_sens') || '1.6');
+let SSENS = parseFloat(localStorage.getItem('wm_ssens') || '1');
+
+$('#h-back').onclick = disconnect;
+$('#h-eye').onclick = () => openScr();
+$('#h-copy').onclick = () => sheet(s => {
+  [['Copier', 'ctrl+c'], ['Couper', 'ctrl+x'], ['Coller', 'ctrl+v'], ['Tout sélectionner', 'ctrl+a'],
+   ['Annuler', 'ctrl+z'], ['Rétablir', 'ctrl+y']].forEach(([l, k]) => s.appendChild(srow(l, () => hot(k))));
+});
+$('#h-more').onclick = () => sheet(s => {
+  s.appendChild(srow('Réglages', settings));
+  s.appendChild(srow('Verrouiller le PC', () => send({ t: 'power', a: 'lock' })));
+  s.appendChild(srow('Se déconnecter', disconnect));
+});
+function settings() {
+  sheet(s => {
+    const mk = (label, key, min, max, step, val, apply) => {
+      const d = document.createElement('div'); d.className = 'sset';
+      d.innerHTML = `${label}<input type="range" min="${min}" max="${max}" step="${step}" value="${val}">`;
+      d.querySelector('input').oninput = e => { const v = parseFloat(e.target.value); localStorage.setItem(key, v); apply(v); };
+      s.appendChild(d);
+    };
+    mk('Vitesse du curseur', 'wm_sens', 0.5, 4, 0.1, SENS, v => SENS = v);
+    mk('Vitesse du défilement', 'wm_ssens', 0.4, 3, 0.1, SSENS, v => SSENS = v);
+    s.appendChild(srow('Fermer', () => {}));
+  });
+}
+
+// ================= Pastilles (appui long = supprimer) =================
+function chips(box, key, defs, onTap, onAdd) {
+  function render() {
+    const list = store(key, defs);
+    box.innerHTML = '';
+    list.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.className = 'chip';
+      b.textContent = it.label || it;
+      let timer = null, long = false;
+      b.addEventListener('pointerdown', () => {
+        long = false;
+        timer = setTimeout(() => {
+          long = true;
+          if (confirm('Supprimer « ' + b.textContent + ' » ?')) {
+            const l = store(key, defs); l.splice(i, 1); save(key, l); render();
+          }
+        }, 600);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(timer)));
+      b.addEventListener('click', () => { if (!long) onTap(it); });
+      box.appendChild(b);
+    });
+    const add = document.createElement('button');
+    add.className = 'chip add';
+    add.innerHTML = ico('plus');
+    add.onclick = () => {
+      const v = onAdd();
+      if (v) { const l = store(key, defs); l.push(v); save(key, l); render(); }
+    };
+    box.appendChild(add);
+  }
+  render();
+}
+chips($('#shortcuts'), 'wm_shortcuts', ['win+tab', 'win+d'], s => hot(s), () => {
+  const v = prompt('Raccourci (ex : ctrl+shift+esc, alt+tab, win+e)');
+  return v ? v.toLowerCase().replace(/\s+/g, '') : null;
+});
+chips($('#favs'), 'wm_favs', [
+  { label: 'Youtube', url: 'https://www.youtube.com' },
+  { label: 'Facebook', url: 'https://www.facebook.com' },
+  { label: 'Netflix', url: 'https://www.netflix.com' },
+], f => send({ t: 'url', u: f.url }), () => {
+  const label = prompt('Nom du favori (ex : CineRegal)');
+  if (!label) return null;
+  let u = prompt('Adresse (ex : youtube.com)');
+  if (!u) return null;
+  if (!/^https?:\/\//.test(u)) u = 'https://' + u;
+  return { label, url: u };
+});
+
+// ================= Applis =================
+function renderApps(list) {
+  const box = $('#apps');
+  box.innerHTML = '';
+  list.forEach(a => {
+    const name = a.name || a;
+    const b = document.createElement('button');
+    b.className = 'tile';
+    const i = document.createElement('i');
+    let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+    i.style.setProperty('--h', h);
+    i.textContent = a.icon || name.slice(0, 1).toUpperCase();
+    const sp = document.createElement('span'); sp.textContent = name;
+    b.append(i, sp);
+    b.onclick = () => send({ t: 'app', name });
+    box.appendChild(b);
+  });
+}
+
+// ================= Onglets du bas =================
+const TABS = [['kb', 'kbgrid'], ['media', 'clapper'], ['apps', 'android'], ['rd', 'rdesk'],
+              ['files', 'folder'], ['web', 'planet'], ['keys', 'keyboard'], ['power', 'power']];
+let cur = 'media', open = false;
+const tabsBox = $('#tabs');
+TABS.forEach(([id, icon]) => {
+  const b = document.createElement('button');
+  b.className = 'tab'; b.dataset.t = id; b.innerHTML = ico(icon);
+  b.onclick = () => selectTab(id);
+  tabsBox.appendChild(b);
+});
+function selectTab(id) {
+  if (id === 'kb') { document.activeElement === kbin ? kbin.blur() : kbin.focus(); return; }
+  if (cur === id) open = !open; else { cur = id; open = true; }
+  render();
+}
+function render() {
+  document.querySelectorAll('.tab').forEach(t => {
+    const kbOn = t.dataset.t === 'kb' && document.activeElement === kbin;
+    t.classList.toggle('sel', t.dataset.t === cur);
+    t.classList.toggle('open', (t.dataset.t === cur && open) || kbOn);
+  });
+  $('#panel').style.display = open ? 'block' : 'none';
+  document.querySelectorAll('.pn').forEach(p => p.classList.toggle('show', open && p.id === 'p-' + cur));
+  if (open && cur === 'files' && curPath === null) ls();
+}
+let moreRight = true;
+$('#more-tabs').onclick = () => {
+  tabsBox.scrollBy({ left: moreRight ? tabsBox.clientWidth : -tabsBox.clientWidth, behavior: 'smooth' });
+  moreRight = !moreRight;
+  $('#more-tabs').innerHTML = ico(moreRight ? 'chev' : 'chevl');
+};
+render();
+
+// ================= Clavier du téléphone (saisie en direct) =================
+let kprev = ' ';
+function kbReset() { kbin.value = ' '; kprev = ' '; try { kbin.setSelectionRange(1, 1); } catch {} }
+kbin.addEventListener('focus', () => { kbReset(); render(); });
+kbin.addEventListener('blur', () => setTimeout(render, 0));
+kbin.addEventListener('input', e => {
+  const v = kbin.value;
+  let p = 0; const m = Math.min(v.length, kprev.length);
+  while (p < m && v[p] === kprev[p]) p++;
+  const del = kprev.length - p, add = v.slice(p);
+  if (del) send({ t: 'bs', n: del });
+  if (add) send({ t: 'text', s: add });
+  kprev = v;
+  if (v.length === 0 || (!e.isComposing && v.length > 80)) kbReset();
+});
+kbin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); hot('enter'); } });
+// garder le clavier ouvert quand on touche un bouton
+document.addEventListener('pointerdown', e => {
+  if (document.activeElement === kbin && e.target.closest('button') && !e.target.closest('#tabs')) e.preventDefault();
+}, true);
+
+// ================= Trackpad =================
+const pad = $('#pad');
+let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
+const center = t => {
+  let x = 0, y = 0;
+  for (const p of t) { x += p.clientX; y += p.clientY; }
+  return { x: x / t.length, y: y / t.length };
+};
+function flush() {
+  raf = 0;
+  const dx = Math.round(accX), dy = Math.round(accY);
+  if (dx || dy) { send({ t: 'move', dx, dy }); accX -= dx; accY -= dy; }
+  const s = Math.trunc(accS);
+  if (s) { send({ t: 'scroll', dy: s }); accS -= s; }
+}
+const schedule = () => { if (!raf) raf = requestAnimationFrame(flush); };
+
+pad.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (e.touches.length === 1) { moved = false; tStart = Date.now(); total = 0; maxF = 1; }
+  maxF = Math.max(maxF, e.touches.length);
+  last = center(e.touches);
+}, { passive: false });
+pad.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const c = center(e.touches);
+  const dx = c.x - last.x, dy = c.y - last.y;
+  last = c;
+  total += Math.abs(dx) + Math.abs(dy);
+  if (total > 8) moved = true;
+  if (e.touches.length === 1) {
+    const accel = 1 + Math.min(Math.hypot(dx, dy) / 25, 1.5);
+    accX += dx * SENS * accel; accY += dy * SENS * accel;
+  } else {
+    accS += dy * SSENS / 12;
+  }
+  schedule();
+}, { passive: false });
+pad.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (e.touches.length === 0) {
+    if (!moved && Date.now() - tStart < 250) {
+      if (maxF === 1) send({ t: 'click', b: 'left' });
+      else if (maxF === 2) send({ t: 'click', b: 'right' });
+    }
+    maxF = 0; accX = accY = accS = 0;
+  } else {
+    last = center(e.touches);
+  }
+}, { passive: false });
+
+document.querySelectorAll('[data-click]').forEach(b => b.onclick = () => send({ t: 'click', b: b.dataset.click }));
+document.querySelectorAll('[data-hot]').forEach(b => b.onclick = () => hot(b.dataset.hot));
+document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => {
+  const a = b.dataset.power;
+  if ((a === 'restart' || a === 'shutdown') && !confirm(a === 'restart' ? 'Redémarrer le PC dans 10 s ?' : 'Éteindre le PC dans 10 s ?')) return;
+  send({ t: 'power', a });
+});
+
+// ================= Télécommande média =================
+const MODES = {
+  sys: { play: 'play', prev: 'prev', next: 'next', mute: 'mute', full: 'f11', close: 'esc', b5: null, f5: null },
+  yt:  { play: 'k', prev: 'shift+p', next: 'shift+n', mute: 'm', full: 'f', close: 'ctrl+w', b5: 'left', f5: 'right' },
+  nf:  { play: 'space', prev: 'left', next: 'right', mute: 'm', full: 'f', close: 'ctrl+w', b5: null, f5: null },
+  vlc: { play: 'space', prev: 'p', next: 'n', mute: 'm', full: 'f', close: 'esc', b5: 'shift+left', f5: 'shift+right' },
+};
+let mode = localStorage.getItem('wm_mode') || 'yt';
+function applyMode() {
+  const M = MODES[mode];
+  $('#mode').value = mode;
+  $('#modeTxt').textContent = $('#mode').selectedOptions[0].textContent;
+  $('#m-b5').disabled = !M.b5; $('#m-f5').disabled = !M.f5;
+  $('#m-prev').disabled = !M.prev; $('#m-next').disabled = !M.next;
+}
+$('#mode').onchange = e => { mode = e.target.value; localStorage.setItem('wm_mode', mode); applyMode(); };
+applyMode();
+const act = (btn, fn) => $(btn).addEventListener('click', fn);
+act('#m-play', () => hot(MODES[mode].play));
+act('#m-prev', () => hot(MODES[mode].prev));
+act('#m-next', () => hot(MODES[mode].next));
+act('#m-b5', () => hot(MODES[mode].b5));
+act('#m-f5', () => hot(MODES[mode].f5));
+act('#m-mute', () => hot(MODES[mode].mute));
+act('#m-full', () => hot(MODES[mode].full));
+act('#m-close', () => hot(MODES[mode].close));
+function holdRepeat(sel, key) {
+  const b = $(sel); let t1 = null, t2 = null;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); };
+  b.addEventListener('pointerdown', () => { hot(key); t1 = setTimeout(() => { t2 = setInterval(() => hot(key), 120); }, 350); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+}
+holdRepeat('#m-vup', 'volup');
+holdRepeat('#m-vdn', 'voldown');
+
+// ================= Bureau à distance =================
+const QUAL = [['Bas', 0.35, 45], ['Moyen', 0.5, 55], ['Haut', 0.8, 72]];
+let qi = Number(localStorage.getItem('wm_q') ?? 1);
+const cv = $('#scr-cv'), cx = cv.getContext('2d');
+let drawing = false;
+let orient = localStorage.getItem('wm_orient') || 'auto';
+function markOrient() { document.querySelectorAll('#rd-seg button').forEach(b => b.classList.toggle('on', b.dataset.o === orient)); }
+document.querySelectorAll('#rd-seg button').forEach(b => b.onclick = () => { orient = b.dataset.o; localStorage.setItem('wm_orient', orient); markOrient(); });
+markOrient();
+$('#rd-go').onclick = () => openScr();
+
+function scrCfg(on) {
+  const [name, s, q] = QUAL[qi];
+  $('#scr-q').textContent = 'Qualité : ' + name;
+  send({ t: 'screen', on, s, q });
+}
+async function openScr() {
+  if (!features.screen) { alert('Bureau à distance indisponible.\nSur le PC : pip install mss pillow, puis relance server.py'); return; }
+  $('#scr').style.display = 'flex';
+  scrCfg(true);
+  try {
+    if (orient !== 'auto') {
+      await document.documentElement.requestFullscreen();
+      await screen.orientation.lock(orient === 'h' ? 'landscape' : 'portrait');
+    }
+  } catch {}
+}
+function closeScr() {
+  $('#scr').style.display = 'none';
+  send({ t: 'screen', on: false });
+  try { screen.orientation.unlock(); } catch {}
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch {}
+}
+$('#scr-x').onclick = closeScr;
+$('#scr-q').onclick = () => { qi = (qi + 1) % QUAL.length; localStorage.setItem('wm_q', qi); scrCfg(true); };
+$('#scr-k').onclick = () => kbin.focus();
+
+function drawFrame(blob) {
+  if (drawing) return;
+  drawing = true;
+  createImageBitmap(blob).then(bm => {
+    if (cv.width !== bm.width || cv.height !== bm.height) { cv.width = bm.width; cv.height = bm.height; }
+    cx.drawImage(bm, 0, 0);
+    bm.close();
+  }).catch(() => {}).finally(() => { drawing = false; });
+}
+
+const box = $('#scr-box');
+let sMoved = false, sStart = 0, sMax = 0, sPrev = null, sTotal = 0, sHold = null, sDrag = false, sLY = 0, sScroll = 0, sPend = null, sRaf = 0;
+function frac(t) {
+  const r = cv.getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (t.clientX - r.left) / r.width)),
+           y: Math.min(1, Math.max(0, (t.clientY - r.top) / r.height)) };
+}
+function absMove(p) {
+  sPend = p;
+  if (!sRaf) sRaf = requestAnimationFrame(() => {
+    sRaf = 0;
+    if (sPend) { send({ t: 'abs', x: sPend.x, y: sPend.y }); sPend = null; }
+  });
+}
+box.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    sMoved = false; sTotal = 0; sStart = Date.now(); sMax = 1; sDrag = false;
+    sPrev = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    absMove(frac(e.touches[0]));
+    clearTimeout(sHold);
+    sHold = setTimeout(() => { if (!sMoved && sMax === 1) { sDrag = true; send({ t: 'down', b: 'left' }); } }, 450);
+  } else {
+    clearTimeout(sHold);
+    sLY = center(e.touches).y;
+  }
+  sMax = Math.max(sMax, e.touches.length);
+}, { passive: false });
+box.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    sTotal += Math.abs(t.clientX - sPrev.x) + Math.abs(t.clientY - sPrev.y);
+    sPrev = { x: t.clientX, y: t.clientY };
+    if (sTotal > 8) { sMoved = true; if (!sDrag) clearTimeout(sHold); }
+    absMove(frac(t));
+  } else {
+    const y = center(e.touches).y;
+    sScroll += (y - sLY) * SSENS / 12; sLY = y; sTotal += 9; sMoved = true;
+    const s = Math.trunc(sScroll);
+    if (s) { send({ t: 'scroll', dy: s }); sScroll -= s; }
+  }
+}, { passive: false });
+box.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (e.touches.length === 0) {
+    clearTimeout(sHold);
+    if (sDrag) send({ t: 'up', b: 'left' });
+    else if (!sMoved && Date.now() - sStart < 300) send({ t: 'click', b: sMax >= 2 ? 'right' : 'left' });
+    sDrag = false; sMax = 0; sScroll = 0;
+  }
+}, { passive: false });
+
+// ================= Fichiers =================
+const tok = () => localStorage.getItem('wm_token') || '';
+const hdr = () => ({ 'X-Token': tok() });
+const fmt = n => n < 1024 ? n + ' o' : n < 1048576 ? (n / 1024).toFixed(0) + ' Ko'
+  : n < 1073741824 ? (n / 1048576).toFixed(1) + ' Mo' : (n / 1073741824).toFixed(1) + ' Go';
+$('#f-up').onclick = () => { if (parentPath !== null) ls(parentPath); };
+$('#f-pc').onclick = () => ls('');
+
+async function ls(p) {
+  $('#fmsg').textContent = 'Chargement…';
+  const url = '/api/ls' + (p === undefined ? '' : '?path=' + encodeURIComponent(p));
+  try {
+    const r = await fetch(url, { headers: hdr() });
+    if (!r.ok) { $('#fmsg').textContent = r.status === 403 ? 'Accès refusé' : 'Erreur ' + r.status; return; }
+    const d = await r.json();
+    curPath = d.path; parentPath = d.parent;
+    $('#fpath').textContent = d.path || 'Ce PC';
+    $('#fmsg').textContent = d.items.length ? '' : 'Dossier vide';
+    const list = $('#flist');
+    list.innerHTML = '';
+    d.items.forEach(it => {
+      const row = document.createElement('div');
+      row.className = 'frow';
+      const nm = document.createElement('div');
+      nm.className = 'nm';
+      nm.textContent = (it.dir ? '📁 ' : '📄 ') + it.name;
+      row.appendChild(nm);
+      if (it.dir) {
+        row.onclick = () => ls(it.path);
+      } else {
+        const sz = document.createElement('div');
+        sz.className = 'sz'; sz.textContent = fmt(it.size);
+        const dl = document.createElement('button');
+        dl.className = 'fb'; dl.innerHTML = ico('download');
+        dl.onclick = () => {
+          const a = document.createElement('a');
+          a.href = '/api/dl?path=' + encodeURIComponent(it.path) + '&t=' + encodeURIComponent(tok());
+          a.download = it.name;
+          document.body.appendChild(a); a.click(); a.remove();
+        };
+        const op = document.createElement('button');
+        op.className = 'fb'; op.innerHTML = ico('rdesk');
+        op.onclick = async () => {
+          await fetch('/api/open', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: it.path }) });
+          $('#fmsg').textContent = 'Ouvert sur le PC : ' + it.name;
+        };
+        row.append(sz, dl, op);
+      }
+      list.appendChild(row);
+    });
+  } catch (err) {
+    $('#fmsg').textContent = 'Erreur réseau';
+  }
+}
+$('#f-send').onclick = () => {
+  if (!curPath) { $('#fmsg').textContent = 'Ouvre d’abord un dossier pour y envoyer des fichiers'; return; }
+  $('#f-in').click();
+};
+$('#f-in').onchange = async e => {
+  const files = [...e.target.files];
+  for (let i = 0; i < files.length; i++) {
+    $('#fmsg').textContent = `Envoi ${i + 1}/${files.length} : ${files[i].name}…`;
+    const fd = new FormData();
+    fd.append('file', files[i]);
+    try {
+      const r = await fetch('/api/up?path=' + encodeURIComponent(curPath), { method: 'POST', headers: hdr(), body: fd });
+      if (!r.ok) { $('#fmsg').textContent = 'Échec de l’envoi (' + r.status + ')'; e.target.value = ''; return; }
+    } catch { $('#fmsg').textContent = 'Échec de l’envoi'; e.target.value = ''; return; }
+  }
+  e.target.value = '';
+  await ls(curPath);
+  $('#fmsg').textContent = files.length + ' fichier(s) envoyé(s)';
+};
+</script>
+</body>
+</html>

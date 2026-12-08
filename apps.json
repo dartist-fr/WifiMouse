@@ -1,0 +1,9 @@
+{
+  "Chrome": "start \"\" chrome",
+  "Explorateur": "explorer",
+  "Bloc-notes": "notepad",
+  "Calculatrice": "calc",
+  "Paramètres": "start ms-settings:",
+  "Terminal": "start wt",
+  "Gestionnaire des tâches": "taskmgr"
+}
