@@ -7,7 +7,7 @@ Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackp
 1. Installe Python 3.10 ou plus récent sur le PC.
 2. Télécharge ou clone ce dépôt sur le PC.
 3. Lance `start.bat` (les dépendances sont installées automatiquement).
-4. Garde la fenêtre du serveur ouverte. Elle affiche l'adresse locale et un PIN à 6 chiffres.
+4. Garde la fenêtre du serveur ouverte. Elle affiche l'adresse locale et un PIN à 4 chiffres.
 5. Depuis le téléphone connecté au même Wi-Fi, ouvre l'adresse indiquée et saisis le PIN.
 
 L'appareil est ensuite mémorisé localement dans `trusted.json`. Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
