@@ -696,8 +696,8 @@ document.addEventListener('pointerdown', e => {
 const pad = $('#pad');
 let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
 let pendingTap = null, lastTapAt = 0, lastTapPos = null, dragActive = false;
-let padTouchStart = null;
-const TAP_DELAY = 280, DOUBLE_TAP_DISTANCE = 42;
+let padTouchStart = null, dragGestureStarted = false;
+const TAP_DELAY = 320, DOUBLE_TAP_DISTANCE = 56;
 const center = t => {
   let x = 0, y = 0;
   for (const p of t) { x += p.clientX; y += p.clientY; }
@@ -715,23 +715,33 @@ function cancelPendingTap() {
   if (pendingTap) clearTimeout(pendingTap);
   pendingTap = null;
 }
-function releasePadDrag() {
-  if (!dragActive) return;
-  send({ t: 'up', b: 'left' });
-  dragActive = false;
+function setPadDrag(on) {
+  if (dragActive === on) return;
+  dragActive = on;
+  send({ t: on ? 'down' : 'up', b: 'left' });
+}
+function clearPadGesture() {
+  cancelPendingTap();
+  setPadDrag(false);
+  lastTapAt = 0; lastTapPos = null;
+  maxF = 0; accX = accY = accS = 0; padTouchStart = null;
 }
 pad.addEventListener('touchstart', e => {
   e.preventDefault();
   if (e.touches.length === 1) {
     const p = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     moved = false; tStart = Date.now(); total = 0; maxF = 1;
-    const isSecondTap = !dragActive && lastTapAt && (tStart - lastTapAt <= TAP_DELAY) &&
+    dragGestureStarted = false;
+    const secondTap = lastTapAt > 0 && (tStart - lastTapAt <= TAP_DELAY) &&
       lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
-    if (isSecondTap) {
+    if (secondTap) {
       cancelPendingTap();
-      dragActive = true;
-      send({ t: 'down', b: 'left' });
       lastTapAt = 0; lastTapPos = null;
+      setPadDrag(true);
+      dragGestureStarted = true;
+    } else if (dragActive) {
+      // En mode glisser, un nouveau contact permet de déplacer l'élément sans relâcher le clic.
+      dragGestureStarted = true;
     }
     padTouchStart = p;
   }
@@ -753,18 +763,20 @@ pad.addEventListener('touchmove', e => {
   }
   schedule();
 }, { passive: false });
-function finishPadTouch(e) {
+pad.addEventListener('touchend', e => {
   e.preventDefault();
   if (e.touches.length !== 0) { last = center(e.touches); return; }
   if (maxF === 1 && dragActive) {
-    releasePadDrag();
+    // Le clic reste maintenu après le geste : on peut lever le doigt puis continuer le glisser.
+    // Un double tap suivant le relâchera.
+    if (!moved && !dragGestureStarted && Date.now() - tStart < 250) setPadDrag(false);
   } else if (maxF === 1 && !moved && Date.now() - tStart < 250) {
     const endedAt = Date.now();
     const endPos = padTouchStart || { x: 0, y: 0 };
     lastTapAt = endedAt; lastTapPos = endPos;
     cancelPendingTap();
     pendingTap = setTimeout(() => {
-      send({ t: 'click', b: 'left' });
+      if (!dragActive) send({ t: 'click', b: 'left' });
       pendingTap = null; lastTapAt = 0; lastTapPos = null;
     }, TAP_DELAY);
   } else if (maxF === 2 && !moved && Date.now() - tStart < 250) {
@@ -772,23 +784,16 @@ function finishPadTouch(e) {
     lastTapAt = 0; lastTapPos = null;
     send({ t: 'click', b: 'right' });
   } else if (moved) {
-    // Un déplacement simple déplace le curseur sans déclencher de clic.
     lastTapAt = 0; lastTapPos = null;
   }
   maxF = 0; accX = accY = accS = 0; padTouchStart = null;
-}
-pad.addEventListener('touchend', finishPadTouch, { passive: false });
+}, { passive: false });
 pad.addEventListener('touchcancel', e => {
   e.preventDefault();
-  cancelPendingTap();
-  releasePadDrag();
-  lastTapAt = 0; lastTapPos = null; maxF = 0; accX = accY = accS = 0;
-  padTouchStart = null;
+  clearPadGesture();
 }, { passive: false });
-window.addEventListener('blur', () => { cancelPendingTap(); releasePadDrag(); });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { cancelPendingTap(); releasePadDrag(); }
-});
+window.addEventListener('blur', clearPadGesture);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearPadGesture(); });
 
 document.querySelectorAll('[data-click]:not([data-click="middle"])').forEach(b => b.onclick = () => send({ t: 'click', b: b.dataset.click }));
 const middleButton = document.querySelector('[data-click="middle"]');
