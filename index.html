@@ -846,14 +846,28 @@ act('#m-f5', () => hot(MODES[mode].f5));
 act('#m-mute', () => hot(MODES[mode].mute));
 act('#m-full', () => hot(MODES[mode].full));
 act('#m-close', () => hot(MODES[mode].close));
-function holdRepeat(sel, key) {
-  const b = $(sel); let t1 = null, t2 = null;
-  const stop = () => { clearTimeout(t1); clearInterval(t2); };
-  b.addEventListener('pointerdown', () => { hot(key); t1 = setTimeout(() => { t2 = setInterval(() => hot(key), 120); }, 350); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+function holdRepeat(sel, direction) {
+  const b = $(sel); let t1 = null, t2 = null, activePointer = null;
+  const stop = e => {
+    if (e && activePointer !== null && e.pointerId !== activePointer) return;
+    clearTimeout(t1); clearInterval(t2);
+    t1 = t2 = null; activePointer = null;
+  };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (activePointer !== null) return;
+    activePointer = e.pointerId;
+    try { b.setPointerCapture(e.pointerId); } catch {}
+    send({ t: 'volume', direction });
+    t1 = setTimeout(() => {
+      t2 = setInterval(() => send({ t: 'volume', direction }), 150);
+    }, 350);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, stop));
+  b.addEventListener('contextmenu', e => e.preventDefault());
 }
-holdRepeat('#m-vup', 'volup');
-holdRepeat('#m-vdn', 'voldown');
+holdRepeat('#m-vup', 1);
+holdRepeat('#m-vdn', -1);
 
 // ================= Bureau à distance =================
 const QUAL = [['Bas', 0.35, 45], ['Moyen', 0.5, 55], ['Haut', 0.8, 72]];
