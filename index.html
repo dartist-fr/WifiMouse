@@ -853,7 +853,7 @@ async function ls(p) {
         sz.className = 'sz'; sz.textContent = fmt(it.size);
         const dl = document.createElement('button');
         dl.className = 'fb'; dl.innerHTML = ico('download');
-        dl.onclick = () => {
+        dl.onclick = async () => {
           try {
             const r = await fetch('/api/dl?path=' + encodeURIComponent(it.path), { headers: hdr() });
             if (!r.ok) throw new Error('HTTP ' + r.status);
