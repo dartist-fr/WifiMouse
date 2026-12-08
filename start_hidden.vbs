@@ -1,6 +1,6 @@
 Option Explicit
 
-Dim fso, shell, folder, command, probe, output, pythonPath
+Dim fso, shell, folder, command, probe, output, paths, candidate, pythonPath, i
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 
@@ -13,17 +13,22 @@ output = probe.StdOut.ReadAll
 If probe.ExitCode = 0 And Len(Trim(output)) > 0 Then
   command = "pyw -3 " & Chr(34) & folder & "server.py" & Chr(34)
 Else
-  ' Repli : pythonw.exe situé à côté de python.exe.
+  ' Repli : cherche pythonw.exe à côté de chaque python.exe détecté.
   Set probe = shell.Exec("cmd /c where python 2>nul")
   output = probe.StdOut.ReadAll
-  If probe.ExitCode <> 0 Or Len(Trim(output)) = 0 Then
-    MsgBox "Python est introuvable. Lancez d'abord start.bat pour vérifier l'installation.", vbExclamation, "WiFiMouse"
-    WScript.Quit 1
+  If probe.ExitCode = 0 Then
+    paths = Split(output, vbCrLf)
+    For i = 0 To UBound(paths)
+      candidate = Trim(paths(i))
+      If LCase(Right(candidate, 10)) = "python.exe" Then
+        pythonPath = Left(candidate, Len(candidate) - 10) & "pythonw.exe"
+        If fso.FileExists(pythonPath) Then Exit For
+        pythonPath = ""
+      End If
+    Next
   End If
-  pythonPath = Trim(Split(output, vbCrLf)(0))
-  pythonPath = Replace(pythonPath, "python.exe", "pythonw.exe")
-  If Not fso.FileExists(pythonPath) Then
-    MsgBox "pythonw.exe est introuvable. Réinstallez Python en activant le lanceur Python.", vbExclamation, "WiFiMouse"
+  If Len(pythonPath) = 0 Then
+    MsgBox "Python est introuvable. Lancez start.bat une première fois et vérifiez l'installation de Python.", vbExclamation, "WiFiMouse"
     WScript.Quit 1
   End If
   command = Chr(34) & pythonPath & Chr(34) & " " & Chr(34) & folder & "server.py" & Chr(34)
