@@ -13,6 +13,7 @@ Fonctions : souris/clavier, raccourcis, média, web, lanceur d'applis,
             bureau à distance (mss + pillow), gestionnaire de fichiers.
 """
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -71,13 +72,91 @@ DEFAULT_APPS = {
 def apps_list():
     out = []
     for name, v in load_apps().items():
-        out.append({"name": name, "icon": v.get("icon", "") if isinstance(v, dict) else ""})
+        if isinstance(v, dict):
+            out.append({"name": name, "icon": v.get("icon", ""), "kind": v.get("kind", "command"),
+                        "id": v.get("id", name)})
+        else:
+            out.append({"name": name, "icon": "", "kind": "command", "id": name})
     return out
+
+
+def discover_apps():
+    """Détecte les raccourcis Windows, dont les PWA Chrome installées."""
+    if os.name != "nt":
+        return []
+    script = r'''
+$ErrorActionPreference = 'SilentlyContinue'
+$dirs = @(
+  "$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
+  "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
+  "$env:USERPROFILE\Desktop",
+  "$env:PUBLIC\Desktop"
+)
+$files = foreach ($dir in $dirs) {
+  if (Test-Path -LiteralPath $dir) {
+    Get-ChildItem -LiteralPath $dir -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue
+  }
+}
+$wsh = New-Object -ComObject WScript.Shell
+$items = foreach ($file in $files) {
+  try {
+    $link = $wsh.CreateShortcut($file.FullName)
+    if ($link.TargetPath) {
+      [pscustomobject]@{
+        name = [IO.Path]::GetFileNameWithoutExtension($file.Name)
+        shortcut = $file.FullName
+        target = $link.TargetPath
+        arguments = $link.Arguments
+        icon = $link.IconLocation
+      }
+    }
+  } catch {}
+}
+ConvertTo-Json -InputObject @($items) -Compress -Depth 3
+'''
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return []
+        rows = json.loads(result.stdout)
+        if isinstance(rows, dict):
+            rows = [rows]
+        found, seen = [], set()
+        for row in rows:
+            name = str(row.get("name") or "").strip()
+            shortcut = str(row.get("shortcut") or "")
+            target = str(row.get("target") or "")
+            args = str(row.get("arguments") or "")
+            if not name or not shortcut or not target or name.lower() in {"uninstall", "readme"}:
+                continue
+            key = (shortcut.lower(), target.lower(), args.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            is_chrome = "chrome.exe" in target.lower()
+            is_pwa = is_chrome and ("--app-id=" in args.lower() or "--app=" in args.lower()
+                                    or "chrome apps" in shortcut.lower())
+            app_id = hashlib.sha256((shortcut + "|" + target + "|" + args).encode("utf-8")).hexdigest()[:20]
+            found.append({
+                "id": app_id, "name": name, "icon": "🌐" if is_pwa else "🖥️",
+                "kind": "chrome_pwa" if is_pwa else "windows",
+                "shortcut": shortcut, "target": target, "arguments": args
+            })
+        return sorted(found, key=lambda a: a["name"].casefold())
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+        return []
+
+
+def save_apps(apps):
+    APPS_FILE.write_text(json.dumps(apps, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def app_command(name):
     v = load_apps().get(name)
-    return v.get("cmd") if isinstance(v, dict) else v
+    return v.get("cmd") if isinstance(v, dict) and v.get("kind", "command") == "command" else (v if isinstance(v, str) else None)
 
 
 def load_apps():
@@ -242,9 +321,22 @@ def handle(d):
     elif t == "hotkey":
         hotkey(d.get("keys", []))
     elif t == "app":
-        cmd = app_command(d.get("name"))  # le téléphone n'envoie qu'un nom, jamais une commande
-        if cmd:
-            subprocess.Popen(cmd, shell=True)
+        name = str(d.get("name", ""))
+        entry = load_apps().get(name)  # le téléphone n'envoie qu'un nom, jamais une commande
+        if isinstance(entry, dict) and entry.get("kind") in ("windows", "chrome_pwa"):
+            shortcut = entry.get("shortcut")
+            if shortcut and os.path.isfile(shortcut):
+                os.startfile(shortcut)
+            else:
+                target = entry.get("target", "")
+                args = entry.get("arguments", "")
+                if target and os.path.isfile(target):
+                    import shlex
+                    subprocess.Popen([target] + shlex.split(args, posix=False), shell=False)
+        else:
+            cmd = app_command(name)
+            if cmd:
+                subprocess.Popen(cmd, shell=True)
     elif t == "bs":
         for _ in range(min(int(d.get("n", 1)), 50)):
             kb.press(Key.backspace)
@@ -373,6 +465,45 @@ def drives():
     return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
 
 
+async def api_apps(request):
+    check(request)
+    if request.method == "GET":
+        return web.json_response({"apps": apps_list(), "available": discover_apps()})
+    data = await request.json()
+    apps = load_apps()
+    action = data.get("action")
+    if action == "add":
+        candidate_id = str(data.get("id", ""))
+        candidate = next((a for a in discover_apps() if a["id"] == candidate_id), None)
+        if not candidate:
+            raise web.HTTPNotFound(text="Application introuvable")
+        name = candidate["name"]
+        if name in apps:
+            base, n = name, 2
+            while name in apps:
+                name = f"{base} ({n})"
+                n += 1
+        apps[name] = {k: candidate[k] for k in ("id", "icon", "kind", "shortcut", "target", "arguments")}
+        save_apps(apps)
+    elif action == "remove":
+        name = str(data.get("name", ""))
+        if name not in apps:
+            raise web.HTTPNotFound()
+        del apps[name]
+        save_apps(apps)
+    elif action == "rename":
+        old_name, new_name = str(data.get("name", "")), str(data.get("new_name", "")).strip()
+        if old_name not in apps or not new_name or len(new_name) > 80:
+            raise web.HTTPBadRequest(text="Nom invalide")
+        if new_name != old_name and new_name in apps:
+            raise web.HTTPConflict(text="Ce nom existe déjà")
+        apps[new_name] = apps.pop(old_name)
+        save_apps(apps)
+    else:
+        raise web.HTTPBadRequest(text="Action inconnue")
+    return web.json_response({"apps": apps_list()})
+
+
 async def api_ls(request):
     check(request)
     raw = request.query.get("path")
@@ -498,6 +629,8 @@ app = web.Application(client_max_size=100 * 1024 * 1024)
 app.add_routes([
     web.get("/", index),
     web.get("/ws", ws_handler),
+    web.get("/api/apps", api_apps),
+    web.post("/api/apps", api_apps),
     web.get("/api/ls", api_ls),
     web.get("/api/dl", api_dl),
     web.post("/api/up", api_up),
