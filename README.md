@@ -20,6 +20,16 @@ L'appareil est ensuite mémorisé localement dans `trusted.json`. Ce fichier con
 - Menu > Réglages : vitesse du curseur, vitesse de défilement et luminosité de l'écran (si le PC et son écran la prennent en charge).
 - Bureau à distance : nécessite `mss` et `Pillow`.
 
+## Lanceur d'applications
+
+Dans l'onglet **Applications** de WiFiMouse, ouvre **Gérer les applis** puis **Détecter**. Le serveur recherche les raccourcis du menu Démarrer Windows et du bureau, y compris les raccourcis créés par Chrome pour ses applications web installées (PWA). Tu peux ajouter les applications souhaitées, les retirer ou les renommer. La liste est enregistrée dans `apps.json`.
+
+Pour détecter une application Chrome, elle doit être installée dans Chrome et disposer d'un raccourci Windows. Si elle n'apparaît pas, ouvre Chrome, vérifie qu'elle est bien installée comme application, puis relance la détection.
+
+## Installer WiFiMouse sans barre d'adresse
+
+Installe WiFiMouse comme **application** depuis le menu d'installation de Chrome, et non comme un simple favori ou raccourci d'onglet. Après l'installation, ferme l'onglet Chrome et ouvre WiFiMouse depuis son icône d'application (écran d'accueil Android ou menu des applications Windows). Le manifeste demande l'affichage autonome, sans barre d'adresse. Si tu ouvres l'adresse directement dans un onglet Chrome, la barre du navigateur reste normale et une page web ne peut pas la masquer elle-même.
+
 ## Sécurité
 
 WiFi Mouse est conçu pour un réseau local de confiance. Le serveur écoute sur le réseau local pour être joignable depuis le téléphone ; n'expose pas le port 8765 sur Internet et utilise un réseau Wi-Fi protégé. Les appareils appairés sont enregistrés localement dans `trusted.json`, ignoré par Git. Cette mise à jour retire du dépôt les anciens jetons exposés : après installation, chaque téléphone devra être appairé à nouveau avec le nouveau PIN. Après une première installation, seuls les appareils appairés peuvent utiliser les commandes et les API fichiers. Les tentatives PIN sont limitées avec un blocage temporaire par adresse IP.
