@@ -196,8 +196,8 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></symbol>
   <symbol id="i-pp" viewBox="0 0 24 24"><path d="M4 4l11 8-11 8z"/><path d="M17 4h3.5v16H17z"/></symbol>
-  <symbol id="i-replay5" viewBox="0 0 24 24"><path d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">5</text></symbol>
-  <symbol id="i-fwd5" viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">5</text></symbol>
+  <symbol id="i-replay5" viewBox="0 0 24 24"><path d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">10</text></symbol>
+  <symbol id="i-fwd5" viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M12 5V2L7.5 6.5 12 11V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/><text x="12" y="16.8" font-size="8.5" font-weight="700" text-anchor="middle" font-family="sans-serif">10</text></symbol>
   <symbol id="i-kbgrid" viewBox="0 0 24 24"><path d="M1 4h3.4v3.4H1zm5.4 0h3.4v3.4H6.4zm5.4 0h3.4v3.4h-3.4zm5.4 0h3.4v3.4h-3.4zM1 9.5h3.4v3.4H1zm5.4 0h3.4v3.4H6.4zm5.4 0h3.4v3.4h-3.4zm5.4 0h3.4v3.4h-3.4zM20.9 4H23v3.4h-2.1zM20.9 9.5H23v3.4h-2.1zM1 15.5h22v3.8H1z"/></symbol>
   <symbol id="i-clapper" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4zM10 11v6l5-3z"/></symbol>
   <symbol id="i-android" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 11c0-3.3 2.7-6 6-6s6 2.7 6 6v7c0 1.1-.9 2-2 2H8c-1.1 0-2-.9-2-2zm3.3-1.2a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zm5.4 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z"/><path d="M8.2 5.2 6.6 2.8M15.8 5.2l1.6-2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 11.5c0-.6.4-1 1-1s1 .4 1 1V17c0 .6-.4 1-1 1s-1-.4-1-1zm16 0c0-.6.4-1 1-1s1 .4 1 1V17c0 .6-.4 1-1 1s-1-.4-1-1z"/></symbol>
@@ -268,7 +268,7 @@
         </div>
       </div>
       <div class="dialwrap">
-        <button class="seek" id="m-b5" aria-label="Reculer de 5 s"><svg class="ic"><use href="#i-replay5"/></svg></button>
+        <button class="seek" id="m-b5" aria-label="Reculer de 10 s"><svg class="ic"><use href="#i-replay5"/></svg></button>
         <div class="dial">
           <button class="up" id="m-vup" aria-label="Volume +"><svg class="ic"><use href="#i-plus"/></svg></button>
           <button class="dn" id="m-vdn" aria-label="Volume −"><svg class="ic"><use href="#i-minus"/></svg></button>
@@ -276,7 +276,7 @@
           <button class="rt" id="m-next" aria-label="Suivant"><svg class="ic"><use href="#i-fwd"/></svg></button>
           <button class="mid" id="m-play" aria-label="Lecture / pause"><svg class="ic"><use href="#i-pp"/></svg></button>
         </div>
-        <button class="seek" id="m-f5" aria-label="Avancer de 5 s"><svg class="ic"><use href="#i-fwd5"/></svg></button>
+        <button class="seek" id="m-f5" aria-label="Avancer de 10 s"><svg class="ic"><use href="#i-fwd5"/></svg></button>
       </div>
     </div>
 
@@ -823,7 +823,7 @@ document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => {
 // ================= Télécommande média =================
 const MODES = {
   sys: { play: 'play', prev: 'prev', next: 'next', mute: 'mute', full: 'f11', close: 'esc', b5: null, f5: null },
-  yt:  { play: 'k', prev: 'shift+p', next: 'shift+n', mute: 'm', full: 'f', close: 'ctrl+w', b5: 'left', f5: 'right' },
+  yt:  { play: 'k', prev: 'shift+p', next: 'shift+n', mute: 'm', full: 'f', close: 'ctrl+w', b5: 'shift+left', f5: 'shift+right' },
   nf:  { play: 'space', prev: 'left', next: 'right', mute: 'm', full: 'f', close: 'ctrl+w', b5: null, f5: null },
   vlc: { play: 'space', prev: 'p', next: 'n', mute: 'm', full: 'f', close: 'esc', b5: 'shift+left', f5: 'shift+right' },
 };
