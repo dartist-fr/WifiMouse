@@ -1,31 +1,42 @@
 # WiFiMouse Android
 
-Client Android natif expérimental de WiFiMouse. Le serveur Windows Python existant reste nécessaire et n'est pas remplacé.
+Client Android natif Kotlin / Jetpack Compose du projet WiFiMouse. Le serveur Python Windows existant reste le backend : cette application ne le remplace pas.
 
-## État
+## État actuel
 
-Version de développement 0.1.0. Cette application est une première base technique, pas encore une version stable.
+Branche de développement : `feature/android-native` — version `0.1.0`.
 
-Fonctions présentes : connexion WebSocket au serveur, appairage par PIN, réutilisation du jeton d'appareil, trackpad (déplacement), clics gauche/droit, raccourcis simples et envoi de texte.
+Fonctions intégrées dans le client natif :
+- Connexion au serveur PC par WebSocket sur le réseau local.
+- Premier appairage par PIN, puis réutilisation d'un jeton d'appareil.
+- Stockage du jeton chiffré avec AES-GCM et une clé Android Keystore.
+- Pavé tactile avec déplacement, toucher pour clic gauche, appui long pour clic droit, double-clic et clic molette.
+- Mode défilement.
+- Raccourcis clavier, flèches directionnelles et envoi de texte.
+- Commandes multimédia, volume, muet, luminosité (si disponible sur le PC), verrouillage et mise en veille.
+- Liste des applications renvoyée par le serveur et lancement à distance.
 
-Fonctions encore à intégrer ou valider : découverte automatique du PC, gestes multitouch et tap-to-click, stockage chiffré du jeton, reconnexion après veille, télécommande média complète, luminosité, transfert de fichiers et bureau à distance.
+Fonctions du serveur web qui ne sont pas encore reproduites dans l'application native :
+- Découverte automatique du PC.
+- Transfert et navigation dans les fichiers.
+- Bureau à distance / flux vidéo.
+- Gestion et édition de la liste des applications depuis le téléphone.
+- Reconnexion automatique après perte réseau ou sortie de veille.
 
 ## Prérequis
 
-- Android Studio récent
-- JDK 17
-- Android SDK 35
-- Le PC et le téléphone connectés au même réseau local
-- Le serveur WiFiMouse démarré sur le PC et accessible sur le port TCP 8765
+- Android Studio récent, JDK 17 et Android SDK 35.
+- Téléphone et PC sur le même réseau local.
+- Serveur WiFiMouse démarré sur le PC, accessible sur le port TCP 8765.
 
 ## Connexion
 
-1. Démarrer WiFiMouse sur le PC.
-2. Récupérer le PIN affiché par le serveur.
-3. Dans l'application, saisir l'adresse IPv4 locale du PC (sans `http://`) et le PIN.
-4. Appuyer sur Connecter. Après l'appairage, le serveur fournit un jeton réutilisé lors des connexions suivantes.
+1. Démarrer le serveur WiFiMouse sur Windows.
+2. Relever l'adresse IP locale et le PIN affichés dans la fenêtre du serveur.
+3. Dans l'application, saisir l'adresse IP du PC et le PIN à quatre chiffres.
+4. Appuyer sur **Connecter**. Lors des connexions suivantes, le jeton enregistré est réutilisé.
 
-Le protocole actuel utilise `ws://ADRESSE_IP:8765/ws`. Il n'est pas chiffré : utiliser uniquement un réseau local de confiance. Ne pas exposer le port 8765 sur Internet.
+L'adresse attendue est l'IPv4 locale seule, par exemple `192.168.1.20`. Le serveur écoute sur `ws://ADRESSE_IP:8765/ws`.
 
 ## Compilation
 
@@ -37,12 +48,14 @@ gradle assembleDebug
 
 APK debug : `app/build/outputs/apk/debug/app-debug.apk`.
 
-Le workflow GitHub Actions « Android APK » compile automatiquement la branche de développement et conserve l'APK comme artefact de workflow. Il ne publie pas de release publique et ne signe pas encore une version de production.
+Le workflow GitHub Actions **Android APK** compile le client et dépose l'APK debug en artefact téléchargeable depuis l'exécution du workflow. Une APK debug n'est pas une version de production signée.
 
 ## Distribution
 
-Obtainium sera configuré pour suivre les GitHub Releases une fois qu'une version stable signée sera publiée. La soumission à Orion Store est une étape ultérieure, après tests et préparation des métadonnées.
+Obtainium et Orion Store sont prévus après validation sur appareils réels, création d'une clé de signature de publication et génération d'une version release. Aucune release publique n'est créée par ce workflow.
 
-## Sécurité
+## Sécurité et limites
 
-Le serveur actuel utilise un PIN temporaire au démarrage puis un jeton d'appareil. Cette version de développement ne doit pas être distribuée comme version publique : le stockage du jeton doit encore être durci et le protocole HTTP local n'offre pas de chiffrement.
+Le PIN sert au premier appairage ; le jeton persistant est chiffré au repos avec Android Keystore. La liaison réseau reste en WebSocket non chiffré (`ws://`) car le serveur actuel ne fournit pas TLS. Utiliser uniquement un réseau local de confiance et ne jamais rediriger le port 8765 vers Internet.
+
+L'application reste en développement tant que les tests sur un téléphone Android réel et le PC Windows n'ont pas été réalisés.
