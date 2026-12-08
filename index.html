@@ -696,7 +696,7 @@ document.addEventListener('pointerdown', e => {
 const pad = $('#pad');
 let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
 let pendingTap = null, lastTapAt = 0, lastTapPos = null, dragActive = false;
-let padTouchStart = null, dragGestureStarted = false;
+let padTouchStart = null, dragStartedThisTouch = false;
 const TAP_DELAY = 320, DOUBLE_TAP_DISTANCE = 56;
 const center = t => {
   let x = 0, y = 0;
@@ -731,17 +731,16 @@ pad.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
     const p = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     moved = false; tStart = Date.now(); total = 0; maxF = 1;
-    dragGestureStarted = false;
+    dragStartedThisTouch = false;
     const secondTap = lastTapAt > 0 && (tStart - lastTapAt <= TAP_DELAY) &&
       lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
     if (secondTap) {
       cancelPendingTap();
       lastTapAt = 0; lastTapPos = null;
       setPadDrag(true);
-      dragGestureStarted = true;
+      dragStartedThisTouch = true;
     } else if (dragActive) {
-      // En mode glisser, un nouveau contact permet de déplacer l'élément sans relâcher le clic.
-      dragGestureStarted = true;
+      // Le clic reste maintenu pendant les déplacements suivants.
     }
     padTouchStart = p;
   }
@@ -769,7 +768,7 @@ pad.addEventListener('touchend', e => {
   if (maxF === 1 && dragActive) {
     // Le clic reste maintenu après le geste : on peut lever le doigt puis continuer le glisser.
     // Un double tap suivant le relâchera.
-    if (!moved && !dragGestureStarted && Date.now() - tStart < 250) setPadDrag(false);
+    if (!moved && !dragStartedThisTouch && Date.now() - tStart < 250) setPadDrag(false);
   } else if (maxF === 1 && !moved && Date.now() - tStart < 250) {
     const endedAt = Date.now();
     const endPos = padTouchStart || { x: 0, y: 0 };
