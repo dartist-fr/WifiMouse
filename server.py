@@ -320,6 +320,17 @@ def handle(d):
         kb.type(str(d.get("s", "")))
     elif t == "hotkey":
         hotkey(d.get("keys", []))
+    elif t == "volume":
+        direction = int(d.get("direction", 0))
+        if os.name == "nt" and direction in (-1, 1):
+            # Utilise directement les touches multimédia Windows :
+            # VK_VOLUME_DOWN (0xAE) / VK_VOLUME_UP (0xAF).
+            import ctypes
+            vk = 0xAF if direction > 0 else 0xAE
+            ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+        elif direction in (-1, 1):
+            hotkey(["volup" if direction > 0 else "voldown"])
     elif t == "app":
         name = str(d.get("name", ""))
         entry = load_apps().get(name)  # le téléphone n'envoie qu'un nom, jamais une commande
