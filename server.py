@@ -38,6 +38,18 @@ from aiohttp import web, WSMsgType
 from pynput.keyboard import Controller as Keyboard, Key
 from pynput.mouse import Button, Controller as Mouse
 
+# En mode sans console (pythonw.exe), conserver les sorties dans un journal local.
+LOG_DIR = pathlib.Path(__file__).parent / "logs"
+try:
+    LOG_DIR.mkdir(exist_ok=True)
+    _log_file = open(LOG_DIR / "server.log", "a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = _log_file
+    if sys.stderr is None:
+        sys.stderr = _log_file
+except OSError:
+    pass
+
 try:
     import screen_brightness_control as sbc
     HAVE_BRIGHTNESS = os.name == "nt"
