@@ -6,11 +6,17 @@ Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackp
 
 1. Installe Python 3.10 ou plus récent sur le PC.
 2. Télécharge ou clone ce dépôt sur le PC.
-3. Lance `start.bat` (les dépendances sont installées automatiquement).
-4. Garde la fenêtre du serveur ouverte. Elle affiche l'adresse locale et un PIN à 4 chiffres.
-5. Depuis le téléphone connecté au même Wi-Fi, ouvre l'adresse indiquée et saisis le PIN.
+3. Lance une première fois `start.bat` : il installe les dépendances et démarre le serveur dans une fenêtre.
+4. Pour le démarrage discret, crée un raccourci vers `start_hidden.vbs` dans le dossier Démarrage de Windows (Win + R, puis `shell:startup`). Le serveur se lancera ensuite sans fenêtre à chaque ouverture de session.
+5. Depuis le téléphone connecté au même Wi-Fi, ouvre l'adresse locale du PC sur le port `8765` et saisis le PIN affiché lors du premier lancement manuel. En arrière-plan, les informations de démarrage et le PIN sont conservés dans `logs/server.log` sur le PC. Ne partage jamais ce fichier.
 
 L'appareil est ensuite mémorisé localement dans `trusted.json`. Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
+
+## Démarrage en arrière-plan
+
+Le raccourci du dossier Démarrage doit pointer vers `start_hidden.vbs`, et non vers `start.bat`. Pour le remplacer : ouvre `shell:startup`, supprime uniquement l'ancien raccourci WiFiMouse, puis crée un raccourci vers le fichier `start_hidden.vbs` du dossier du projet. Pour arrêter le serveur, utilise le Gestionnaire des tâches et termine le processus Python correspondant. Les journaux sont écrits dans `logs/server.log` ; ce dossier est ignoré par Git.
+
+Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise toujours `start.bat`.
 
 ## Utilisation
 
