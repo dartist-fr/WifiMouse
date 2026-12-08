@@ -695,6 +695,9 @@ document.addEventListener('pointerdown', e => {
 // ================= Trackpad =================
 const pad = $('#pad');
 let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
+let pendingTap = null, lastTapAt = 0, lastTapPos = null, dragActive = false;
+let padTouchStart = null;
+const TAP_DELAY = 280, DOUBLE_TAP_DISTANCE = 42;
 const center = t => {
   let x = 0, y = 0;
   for (const p of t) { x += p.clientX; y += p.clientY; }
@@ -708,10 +711,30 @@ function flush() {
   if (s) { send({ t: 'scroll', dy: s }); accS -= s; }
 }
 const schedule = () => { if (!raf) raf = requestAnimationFrame(flush); };
-
+function cancelPendingTap() {
+  if (pendingTap) clearTimeout(pendingTap);
+  pendingTap = null;
+}
+function releasePadDrag() {
+  if (!dragActive) return;
+  send({ t: 'up', b: 'left' });
+  dragActive = false;
+}
 pad.addEventListener('touchstart', e => {
   e.preventDefault();
-  if (e.touches.length === 1) { moved = false; tStart = Date.now(); total = 0; maxF = 1; }
+  if (e.touches.length === 1) {
+    const p = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    moved = false; tStart = Date.now(); total = 0; maxF = 1;
+    const isSecondTap = !dragActive && lastTapAt && (tStart - lastTapAt <= TAP_DELAY) &&
+      lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
+    if (isSecondTap) {
+      cancelPendingTap();
+      dragActive = true;
+      send({ t: 'down', b: 'left' });
+      lastTapAt = 0; lastTapPos = null;
+    }
+    padTouchStart = p;
+  }
   maxF = Math.max(maxF, e.touches.length);
   last = center(e.touches);
 }, { passive: false });
@@ -730,18 +753,42 @@ pad.addEventListener('touchmove', e => {
   }
   schedule();
 }, { passive: false });
-pad.addEventListener('touchend', e => {
+function finishPadTouch(e) {
   e.preventDefault();
-  if (e.touches.length === 0) {
-    if (!moved && Date.now() - tStart < 250) {
-      if (maxF === 1) send({ t: 'click', b: 'left' });
-      else if (maxF === 2) send({ t: 'click', b: 'right' });
-    }
-    maxF = 0; accX = accY = accS = 0;
-  } else {
-    last = center(e.touches);
+  if (e.touches.length !== 0) { last = center(e.touches); return; }
+  if (maxF === 1 && dragActive) {
+    releasePadDrag();
+  } else if (maxF === 1 && !moved && Date.now() - tStart < 250) {
+    const endedAt = Date.now();
+    const endPos = padTouchStart || { x: 0, y: 0 };
+    lastTapAt = endedAt; lastTapPos = endPos;
+    cancelPendingTap();
+    pendingTap = setTimeout(() => {
+      send({ t: 'click', b: 'left' });
+      pendingTap = null; lastTapAt = 0; lastTapPos = null;
+    }, TAP_DELAY);
+  } else if (maxF === 2 && !moved && Date.now() - tStart < 250) {
+    cancelPendingTap();
+    lastTapAt = 0; lastTapPos = null;
+    send({ t: 'click', b: 'right' });
+  } else if (moved) {
+    // Un déplacement simple déplace le curseur sans déclencher de clic.
+    lastTapAt = 0; lastTapPos = null;
   }
+  maxF = 0; accX = accY = accS = 0; padTouchStart = null;
+}
+pad.addEventListener('touchend', finishPadTouch, { passive: false });
+pad.addEventListener('touchcancel', e => {
+  e.preventDefault();
+  cancelPendingTap();
+  releasePadDrag();
+  lastTapAt = 0; lastTapPos = null; maxF = 0; accX = accY = accS = 0;
+  padTouchStart = null;
 }, { passive: false });
+window.addEventListener('blur', () => { cancelPendingTap(); releasePadDrag(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cancelPendingTap(); releasePadDrag(); }
+});
 
 document.querySelectorAll('[data-click]:not([data-click="middle"])').forEach(b => b.onclick = () => send({ t: 'click', b: b.dataset.click }));
 const middleButton = document.querySelector('[data-click="middle"]');
