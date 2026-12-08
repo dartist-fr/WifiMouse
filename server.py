@@ -52,7 +52,7 @@ except ImportError:
     HAVE_SCREEN = False
 
 PORT = 8765
-PIN = f"{secrets.randbelow(1_000_000):06d}"
+PIN = f"{secrets.randbelow(10_000):04d}"
 ROOT = pathlib.Path(__file__).parent
 TRUSTED_FILE = ROOT / "trusted.json"
 APPS_FILE = ROOT / "apps.json"
@@ -509,7 +509,7 @@ if __name__ == "__main__":
     load_apps()
     print("=" * 44)
     print(f"  Adresse : http://{local_ip()}:{PORT}")
-    print(f"  PIN     : {PIN}  (6 chiffres, une seule fois par appareil)")
+    print(f"  PIN     : {PIN}  (4 chiffres, une seule fois par appareil)")
     if not HAVE_BRIGHTNESS:
         print("  Réglage luminosité indisponible : pip install screen-brightness-control")
     if not HAVE_SCREEN:
