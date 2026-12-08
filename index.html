@@ -51,6 +51,7 @@
   #btns button:first-child { border-top-left-radius:34px; }
   #btns button:last-child { border-top-right-radius:34px; }
   #btns button:active { background:#585858; }
+  #btns [data-click="middle"] { touch-action:none; }
 
   #bar { display:flex; background:var(--bar); height:52px; flex-shrink:0; }
   #tabs { flex:1; min-width:0; display:flex; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x mandatory; }
@@ -208,7 +209,7 @@
 
 <div id="login">
   <h1>WiFi Mouse</h1>
-  <input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" autocomplete="off">
+  <input id="pin" inputmode="numeric" maxlength="6" placeholder="PIN" autocomplete="off">
   <button id="go">Connexion</button>
   <div id="err"></div>
 </div>
@@ -404,6 +405,7 @@ function connect(pin) {
     if (d.t === 'ok') {
       authed = true;
       features = d.features || {};
+      if (d.brightness !== null && d.brightness !== undefined) localStorage.setItem('wm_brightness', d.brightness);
       if (d.token) localStorage.setItem('wm_token', d.token);
       $('#title').textContent = d.host || 'PC';
       renderApps(d.apps || []);
@@ -467,6 +469,10 @@ function settings() {
     };
     mk('Vitesse du curseur', 'wm_sens', 0.5, 4, 0.1, SENS, v => SENS = v);
     mk('Vitesse du défilement', 'wm_ssens', 0.4, 3, 0.1, SSENS, v => SSENS = v);
+    if (features.brightness) {
+      const current = parseInt(localStorage.getItem('wm_brightness') || '70', 10);
+      mk('Luminosité de l’écran du PC', 'wm_brightness', 0, 100, 1, current, v => send({ t: 'brightness', value: v }));
+    }
     s.appendChild(srow('Fermer', () => {}));
   });
 }
@@ -647,7 +653,30 @@ pad.addEventListener('touchend', e => {
   }
 }, { passive: false });
 
-document.querySelectorAll('[data-click]').forEach(b => b.onclick = () => send({ t: 'click', b: b.dataset.click }));
+document.querySelectorAll('[data-click]:not([data-click="middle"])').forEach(b => b.onclick = () => send({ t: 'click', b: b.dataset.click }));
+const middleButton = document.querySelector('[data-click="middle"]');
+let middleActive = false, middleMoved = false, middleLastY = 0, middleRemainder = 0;
+middleButton.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  middleActive = true; middleMoved = false; middleLastY = e.clientY; middleRemainder = 0;
+  middleButton.setPointerCapture(e.pointerId);
+});
+middleButton.addEventListener('pointermove', e => {
+  if (!middleActive) return;
+  const delta = e.clientY - middleLastY;
+  middleLastY = e.clientY;
+  if (Math.abs(delta) > 0) middleMoved = true;
+  middleRemainder += delta * SSENS / 22;
+  const ticks = Math.trunc(middleRemainder);
+  if (ticks) { send({ t: 'scroll', dy: ticks }); middleRemainder -= ticks; }
+});
+const finishMiddle = e => {
+  if (!middleActive) return;
+  if (!middleMoved) send({ t: 'click', b: 'middle' });
+  middleActive = false; middleRemainder = 0;
+};
+middleButton.addEventListener('pointerup', finishMiddle);
+middleButton.addEventListener('pointercancel', finishMiddle);
 document.querySelectorAll('[data-hot]').forEach(b => b.onclick = () => hot(b.dataset.hot));
 document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => {
   const a = b.dataset.power;
@@ -824,11 +853,15 @@ async function ls(p) {
         sz.className = 'sz'; sz.textContent = fmt(it.size);
         const dl = document.createElement('button');
         dl.className = 'fb'; dl.innerHTML = ico('download');
-        dl.onclick = () => {
-          const a = document.createElement('a');
-          a.href = '/api/dl?path=' + encodeURIComponent(it.path) + '&t=' + encodeURIComponent(tok());
-          a.download = it.name;
-          document.body.appendChild(a); a.click(); a.remove();
+        dl.onclick = async () => {
+          try {
+            const r = await fetch('/api/dl?path=' + encodeURIComponent(it.path), { headers: hdr() });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const blob = await r.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = it.name;
+            document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          } catch { $('#fmsg').textContent = 'Téléchargement impossible'; }
         };
         const op = document.createElement('button');
         op.className = 'fb'; op.innerHTML = ico('rdesk');
