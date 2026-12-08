@@ -666,7 +666,7 @@ middleButton.addEventListener('pointermove', e => {
   const delta = e.clientY - middleLastY;
   middleLastY = e.clientY;
   if (Math.abs(delta) > 0) middleMoved = true;
-  middleRemainder += delta / 22;
+  middleRemainder += delta * SSENS / 22;
   const ticks = Math.trunc(middleRemainder);
   if (ticks) { send({ t: 'scroll', dy: ticks }); middleRemainder -= ticks; }
 });
