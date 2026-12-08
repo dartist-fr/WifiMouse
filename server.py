@@ -442,7 +442,10 @@ async def ws_handler(request):
                     brightness = get_brightness()
                     await ws.send_json({"t": "ok", "apps": apps_list(), "host": socket.gethostname(),
                                         "brightness": brightness,
-                                        "features": {"screen": HAVE_SCREEN, "brightness": brightness is not None}, **extra})
+                                        # Afficher le réglage dès que le module est disponible.
+                                        # La lecture initiale peut échouer sur certains écrans Windows,
+                                        # sans que cela signifie que l'écriture est impossible.
+                                        "features": {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS}, **extra})
                 else:
                     fails += 1
                     auth_failed(client_ip)
