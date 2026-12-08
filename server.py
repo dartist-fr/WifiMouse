@@ -136,7 +136,7 @@ ConvertTo-Json -InputObject @($items) -Compress -Depth 3
             if key in seen:
                 continue
             seen.add(key)
-            is_chrome = "chrome.exe" in target.lower()
+            is_chrome = "chrome.exe" in target.lower() or "chrome_proxy.exe" in target.lower()
             is_pwa = is_chrome and ("--app-id=" in args.lower() or "--app=" in args.lower()
                                     or "chrome apps" in shortcut.lower())
             app_id = hashlib.sha256((shortcut + "|" + target + "|" + args).encode("utf-8")).hexdigest()[:20]
