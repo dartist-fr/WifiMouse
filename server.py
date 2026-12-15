@@ -1153,6 +1153,275 @@ async def api_search(request):
     return web.json_response({"path": str(root), "items": items, "truncated": len(items) >= 100})
 
 
+
+# ---------------- Mise à jour du serveur (GitHub Releases) ----------------
+# Ne touche jamais à trusted.json, apps.json, logs/ ni aux configurations.
+UPDATE_ALLOW_FILES = {
+    "server.py", "index.html", "README.md", "CHANGELOG.md", "RAPPORT.md",
+    "requirements.txt", "manifest.webmanifest", "sw.js", "start.bat",
+    "start_hidden.vbs", "trusted.example.json", "icon-192.png",
+    "icon-512.png", "icon-maskable.png", ".gitignore",
+}
+UPDATE_ALLOW_PREFIXES = ("android/", "tests/")
+UPDATE_PROTECTED = {"trusted.json", "apps.json"}
+
+
+def parse_version(v):
+    """'v0.4.1' -> (0,4,1). Retourne () si illisible."""
+    m = re.match(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(v or "").strip())
+    if not m:
+        return ()
+    return tuple(int(x or 0) for x in m.groups())
+
+
+def version_newer(candidate, current=VERSION):
+    c, cur = parse_version(candidate), parse_version(current)
+    return bool(c and cur and c > cur)
+
+
+def select_release_asset(release):
+    """Choisit l'asset zip d'une release, sinon le zipball GitHub."""
+    assets = release.get("assets") or []
+    zips = [a for a in assets if str(a.get("name", "")).lower().endswith(".zip")
+            and a.get("browser_download_url")]
+    for a in zips:
+        if "wifimouse" in a["name"].lower() or "server" in a["name"].lower():
+            return a
+    if zips:
+        return zips[0]
+    if release.get("zipball_url"):
+        return {"name": "source.zip", "browser_download_url": release["zipball_url"]}
+    return None
+
+
+def _update_allowed(rel):
+    rel = rel.replace("\\", "/").lstrip("/")
+    if not rel or rel in UPDATE_PROTECTED or rel.startswith("logs/") or rel.startswith("backup/"):
+        return False
+    if rel in UPDATE_ALLOW_FILES:
+        return True
+    if rel.startswith(UPDATE_ALLOW_PREFIXES) and "/build/" not in rel and not rel.endswith(".apk"):
+        return True
+    return False
+
+
+def _zip_relpath(name):
+    """Normalise un membre de zip (retire le dossier racine des zipballs)."""
+    parts = [x for x in str(name).replace("\\", "/").split("/") if x not in ("", ".")]
+    if not parts or ".." in parts:
+        return None
+    rel = "/".join(parts)
+    if _update_allowed(rel):
+        return rel
+    if len(parts) > 1 and _update_allowed("/".join(parts[1:])):
+        return "/".join(parts[1:])
+    return None
+
+
+def backup_current(root=ROOT, stamp=None):
+    """Sauvegarde horodatée des fichiers remplaçables (hors config/données)."""
+    root = pathlib.Path(root)
+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    dest = root / "backup" / stamp
+    dest.mkdir(parents=True, exist_ok=True)
+    saved = []
+    candidates = list(UPDATE_ALLOW_FILES)
+    for prefix in UPDATE_ALLOW_PREFIXES:
+        base = root / prefix.rstrip("/")
+        if base.is_dir():
+            candidates += [str(f.relative_to(root)).replace(os.sep, "/")
+                           for f in base.rglob("*") if f.is_file() and _update_allowed(
+                               str(f.relative_to(root)).replace(os.sep, "/"))]
+    for rel in candidates:
+        src = root / rel
+        if src.is_file():
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+            saved.append(rel)
+    (dest / "backup.json").write_text(json.dumps(
+        {"version": VERSION, "created": stamp, "files": saved}, indent=2), encoding="utf-8")
+    return dest
+
+
+def latest_backup(root=ROOT):
+    base = pathlib.Path(root) / "backup"
+    if not base.is_dir():
+        return None
+    dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda d: d.name)
+    return dirs[-1] if dirs else None
+
+
+def restore_backup(backup_dir, root=ROOT):
+    backup_dir, root = pathlib.Path(backup_dir), pathlib.Path(root)
+    restored = []
+    for src in backup_dir.rglob("*"):
+        if not src.is_file() or src.name == "backup.json":
+            continue
+        rel = str(src.relative_to(backup_dir)).replace(os.sep, "/")
+        if not _update_allowed(rel):
+            continue
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        restored.append(rel)
+    return restored
+
+
+def apply_update_zip(data, root=ROOT):
+    """Applique un zip de mise à jour. Sauvegarde d'abord, rollback si erreur.
+
+    Retourne (fichiers mis à jour, dossier de sauvegarde).
+    N'écrase jamais trusted.json / apps.json / logs/.
+    """
+    import io as _io
+    import tempfile
+    import zipfile
+    root = pathlib.Path(root)
+    try:
+        archive = zipfile.ZipFile(_io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ValueError("archive de mise à jour illisible") from e
+    members = {}
+    for info in archive.infolist():
+        if info.is_dir():
+            continue
+        rel = _zip_relpath(info.filename)
+        if rel:
+            # Anti zip-slip : la cible résolue doit rester dans root.
+            target = (root / rel).resolve()
+            if root.resolve() not in target.parents and target != root.resolve():
+                raise ValueError("chemin dangereux dans l'archive : " + info.filename)
+            members[rel] = info
+    if "server.py" not in members and "index.html" not in members:
+        raise ValueError("archive sans server.py ni index.html : mise à jour refusée")
+    # Contrôle syntaxe du nouveau serveur avant de toucher à l'existant.
+    if "server.py" in members:
+        compile(archive.read(members["server.py"]).decode("utf-8"), "server.py", "exec")
+    backup = backup_current(root)
+    updated = []
+    try:
+        with tempfile.TemporaryDirectory(dir=str(root), prefix=".update-tmp-") as tmp:
+            staging = pathlib.Path(tmp)
+            for rel, info in members.items():
+                target = staging / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(info))
+            for rel in members:
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(staging / rel, target)
+                updated.append(rel)
+    except Exception:
+        restore_backup(backup, root)  # rollback automatique
+        raise
+    return updated, backup
+
+
+def _github_latest_release():
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "WiFiMouse/" + VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        code = getattr(e, "code", None)
+        if code == 404:
+            return None
+        raise
+
+
+def _download(url, limit=50 * 1024 * 1024):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "WiFiMouse/" + VERSION})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("archive trop volumineuse")
+    return data
+
+
+def _schedule_restart():
+    """Redémarre le serveur après la réponse HTTP (différé, détaché)."""
+    def restart():
+        time.sleep(1.5)
+        try:
+            helper = ("import time,subprocess,sys,os;"
+                      "time.sleep(2);"
+                      "subprocess.Popen([sys.executable, sys.argv[1]], cwd=sys.argv[2])")
+            subprocess.Popen([sys.executable, "-c", helper, str(ROOT / "server.py"), str(ROOT)],
+                             cwd=str(ROOT))
+        finally:
+            os._exit(0)
+    threading.Thread(target=restart, daemon=True).start()
+
+
+async def api_update_check(request):
+    check(request)
+    try:
+        release = await asyncio.to_thread(_github_latest_release)
+    except Exception as e:
+        raise web.HTTPBadGateway(text="GitHub injoignable : " + str(e))
+    if not release:
+        return web.json_response({"current": VERSION, "latest": None, "available": False,
+                                  "message": "Aucune GitHub Release publiée pour le moment."})
+    tag = release.get("tag_name", "")
+    asset = select_release_asset(release)
+    return web.json_response({
+        "current": VERSION, "latest": tag, "available": version_newer(tag),
+        "name": release.get("name") or tag, "notes": (release.get("body") or "")[:2000],
+        "asset": asset.get("name") if asset else None,
+        "url": release.get("html_url")})
+
+
+async def api_update_apply(request):
+    check(request)
+    data = await request.json() if request.can_read_body else {}
+    if data.get("confirm") is not True:
+        raise web.HTTPBadRequest(text="confirmation requise")
+    try:
+        release = await asyncio.to_thread(_github_latest_release)
+    except Exception as e:
+        raise web.HTTPBadGateway(text="GitHub injoignable : " + str(e))
+    if not release or not version_newer(release.get("tag_name", "")):
+        return web.json_response({"ok": False, "message": "Aucune version plus récente."})
+    asset = select_release_asset(release)
+    if not asset:
+        raise web.HTTPBadGateway(text="Release sans archive téléchargeable")
+    try:
+        blob = await asyncio.to_thread(_download, asset["browser_download_url"])
+        digest = str(asset.get("digest") or "")
+        if digest.startswith("sha256:"):
+            actual = hashlib.sha256(blob).hexdigest()
+            if actual != digest.split(":", 1)[1].lower():
+                raise ValueError("empreinte SHA-256 incorrecte, mise à jour refusée")
+        updated, backup = await asyncio.to_thread(apply_update_zip, blob)
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    except Exception as e:
+        raise web.HTTPBadGateway(text="Échec de la mise à jour : " + str(e))
+    _schedule_restart()
+    return web.json_response({"ok": True, "version": release.get("tag_name"),
+                              "updated": updated, "backup": str(backup),
+                              "message": "Mise à jour installée, redémarrage du serveur…"})
+
+
+async def api_update_rollback(request):
+    check(request)
+    data = await request.json() if request.can_read_body else {}
+    if data.get("confirm") is not True:
+        raise web.HTTPBadRequest(text="confirmation requise")
+    backup = latest_backup()
+    if not backup:
+        raise web.HTTPNotFound(text="Aucune sauvegarde disponible")
+    restored = await asyncio.to_thread(restore_backup, backup)
+    _schedule_restart()
+    return web.json_response({"ok": True, "backup": str(backup), "restored": restored,
+                              "message": "Version précédente restaurée, redémarrage…"})
+
+
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "application/javascript"),
@@ -1236,6 +1505,9 @@ app.add_routes([
     web.post("/api/share", api_share),
     web.post("/api/file", api_file),
     web.get("/api/search", api_search),
+    web.get("/api/update/check", api_update_check),
+    web.post("/api/update/apply", api_update_apply),
+    web.post("/api/update/rollback", api_update_rollback),
     *[web.get(path, static_handler(f, c)) for path, (f, c) in STATIC.items()],
 ])
 
