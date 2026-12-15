@@ -25,7 +25,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -33,6 +33,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -65,7 +66,7 @@ public class MainActivity extends Activity {
             "WIFIMOUSE_DISCOVER_V1".getBytes(StandardCharsets.UTF_8);
 
     private final List<Device> devices = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
+    private BaseAdapter adapter;
     private TextView status;
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -73,9 +74,13 @@ public class MainActivity extends Activity {
     private int scanGeneration = 0;
 
     private static class Device {
-        final String name;
-        final String ip;
-        Device(String name, String ip) { this.name = name; this.ip = ip; }
+        String name;
+        String ip;
+        boolean online;
+        Device(String name, String ip) { this(name, ip, false); }
+        Device(String name, String ip, boolean online) {
+            this.name = name; this.ip = ip; this.online = online;
+        }
     }
 
     @Override
@@ -113,22 +118,28 @@ public class MainActivity extends Activity {
 
         ListView list = new ListView(this);
         list.setDividerHeight(dp(1));
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_2,
-                android.R.id.text1, new ArrayList<>()) {
+        adapter = new BaseAdapter() {
+            @Override public int getCount() { return devices.size(); }
+            @Override public Object getItem(int position) { return devices.get(position); }
+            @Override public long getItemId(int position) { return position; }
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                TextView t1 = v.findViewById(android.R.id.text1);
-                TextView t2 = v.findViewById(android.R.id.text2);
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(dp(8), dp(10), dp(8), dp(10));
                 Device d = devices.get(position);
                 String last = prefs().getString("last_ip", "");
+                TextView t1 = new TextView(MainActivity.this);
                 t1.setText(d.name + (d.ip.equals(last) ? "  (dernier utilisé)" : ""));
                 t1.setTextColor(Color.WHITE);
                 t1.setTextSize(19);
-                t2.setText(d.ip);
+                TextView t2 = new TextView(MainActivity.this);
+                t2.setText(d.ip + (d.online ? "" : "  ·  en mémoire, pas encore vu"));
                 t2.setTextColor(Color.parseColor("#9FB3C8"));
-                v.setPadding(dp(8), dp(10), dp(8), dp(10));
-                return v;
+                t2.setTextSize(14);
+                row.addView(t1);
+                row.addView(t2);
+                return row;
             }
         };
         list.setAdapter(adapter);
@@ -154,14 +165,18 @@ public class MainActivity extends Activity {
         root.addView(buttons);
 
         setContentView(root);
+        loadKnownDevices();
+        adapter.notifyDataSetChanged();
         discover();
     }
 
     private void discover() {
         final int generation = ++scanGeneration;
-        devices.clear();
+        for (Device d : devices) d.online = false;
         adapter.notifyDataSetChanged();
-        status.setText("Recherche des PC WiFiMouse sur le WiFi…");
+        status.setText(devices.isEmpty()
+                ? "Recherche des PC WiFiMouse sur le WiFi…"
+                : "Recherche des PC WiFiMouse sur le WiFi… (appareil en mémoire affiché)");
 
         new Thread(() -> {
             Map<String, Device> found = new LinkedHashMap<>();
@@ -201,7 +216,7 @@ public class MainActivity extends Activity {
                                     packet.getLength(), StandardCharsets.UTF_8));
                             if ("WiFiMouse".equals(json.optString("app"))) {
                                 String ip = packet.getAddress().getHostAddress();
-                                found.put(ip, new Device(json.optString("name", "PC"), ip));
+                                found.put(ip, new Device(json.optString("name", "PC"), ip, true));
                                 publish(found, generation, false);
                             }
                         } catch (Exception ignored) {
@@ -215,12 +230,11 @@ public class MainActivity extends Activity {
             }
 
             // Repli : si le broadcast n'a rien donné (routeur qui le bloque),
-            // essayer directement la dernière adresse connue.
+            // essayer directement les adresses en mémoire.
             if (found.isEmpty()) {
-                String last = prefs().getString("last_ip", "");
-                if (!last.isEmpty()) {
-                    Device d = probe(last);
-                    if (d != null) found.put(d.ip, d);
+                for (Device known : loadKnownDevicesCopy()) {
+                    Device d = probe(known.ip);
+                    if (d != null) { d.online = true; found.put(d.ip, d); }
                 }
             }
             publish(found, generation, true);
@@ -230,18 +244,76 @@ public class MainActivity extends Activity {
     private void publish(Map<String, Device> found, int generation, boolean finished) {
         runOnUiThread(() -> {
             if (generation != scanGeneration || inWebView) return;
-            devices.clear();
-            devices.addAll(found.values());
+            boolean anyOnline = false;
+            for (Device f : found.values()) {
+                anyOnline = true;
+                Device existing = null;
+                for (Device d : devices) {
+                    if (d.name.equals(f.name) || d.ip.equals(f.ip)) { existing = d; break; }
+                }
+                if (existing != null) {
+                    existing.name = f.name;
+                    existing.ip = f.ip;
+                    existing.online = true;
+                } else {
+                    devices.add(f);
+                }
+            }
+            saveKnownDevices();
             adapter.notifyDataSetChanged();
             if (!finished) {
-                status.setText(devices.size() + " appareil(s) trouvé(s), recherche en cours…");
-            } else if (devices.isEmpty()) {
+                status.setText("Appareil trouvé, recherche en cours…");
+            } else if (anyOnline) {
+                status.setText("Touche un appareil pour le contrôler.");
+            } else if (!devices.isEmpty()) {
+                status.setText("Aucun PC trouvé pour le moment. Ton appareil en mémoire "
+                        + "reste affiché : vérifie que le serveur tourne sur le PC, "
+                        + "puis touche Rechercher.");
+            } else {
                 status.setText("Aucun PC trouvé. Vérifie que le serveur WiFiMouse tourne "
                         + "sur le PC et que le téléphone est sur le même WiFi, puis Rechercher.");
-            } else {
-                status.setText("Touche un appareil pour le contrôler.");
             }
         });
+    }
+
+    // ---------------- Appareils gardés en mémoire ----------------
+
+    private List<Device> loadKnownDevicesCopy() {
+        List<Device> known = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs().getString("known_devices", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                known.add(new Device(o.optString("name", "PC"), o.optString("ip", "")));
+            }
+        } catch (Exception ignored) { }
+        // Ancienne version : reprendre la dernière adresse connue.
+        if (known.isEmpty()) {
+            String last = prefs().getString("last_ip", "");
+            if (!last.isEmpty()) {
+                known.add(new Device(prefs().getString("last_name", "PC"), last));
+            }
+        }
+        return known;
+    }
+
+    private void loadKnownDevices() {
+        devices.clear();
+        devices.addAll(loadKnownDevicesCopy());
+    }
+
+    private void saveKnownDevices() {
+        try {
+            JSONArray arr = new JSONArray();
+            for (Device d : devices) {
+                if (d.ip == null || d.ip.isEmpty()) continue;
+                JSONObject o = new JSONObject();
+                o.put("name", d.name);
+                o.put("ip", d.ip);
+                arr.put(o);
+            }
+            prefs().edit().putString("known_devices", arr.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     private Device probe(String ip) {
@@ -280,7 +352,12 @@ public class MainActivity extends Activity {
                         return;
                     }
                     prefs().edit().putString("last_ip", ip).apply();
-                    openDevice(new Device("PC", ip));
+                    Device manual = new Device("PC", ip, true);
+                    boolean known = false;
+                    for (Device d : devices) if (d.ip.equals(ip)) { known = true; break; }
+                    if (!known) devices.add(manual);
+                    saveKnownDevices();
+                    openDevice(manual);
                 })
                 .setNegativeButton("Annuler", null)
                 .show();
