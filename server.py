@@ -34,12 +34,11 @@ if os.name == "nt":
     except Exception:
         pass
 
-from aiohttp import web, WSMsgType
-from pynput.keyboard import Controller as Keyboard, Key
-from pynput.mouse import Button, Controller as Mouse
-
-# En mode sans console (pythonw.exe), conserver les sorties dans un journal local.
+# Journal mis en place AVANT les imports tiers (aiohttp, pynput) : en mode
+# sans console (pythonw.exe), un module manquant doit laisser une trace dans
+# logs/server.log au lieu de tuer le serveur en silence.
 LOG_DIR = pathlib.Path(__file__).parent / "logs"
+_log_file = None
 try:
     LOG_DIR.mkdir(exist_ok=True)
     _log_file = open(LOG_DIR / "server.log", "a", encoding="utf-8", buffering=1)
@@ -49,6 +48,17 @@ try:
         sys.stderr = _log_file
 except OSError:
     pass
+
+if __name__ == "__main__":
+    _startup = (f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Démarrage WiFi Mouse "
+                f"— Python {sys.version.split()[0]} : {sys.executable}")
+    print(_startup, flush=True)
+    if _log_file is not None and sys.stdout is not _log_file:
+        _log_file.write(_startup + "\n")
+
+from aiohttp import web, WSMsgType
+from pynput.keyboard import Controller as Keyboard, Key
+from pynput.mouse import Button, Controller as Mouse
 
 try:
     import screen_brightness_control as sbc
@@ -674,4 +684,15 @@ if __name__ == "__main__":
     if not HAVE_SCREEN:
         print("  Bureau à distance désactivé : pip install mss pillow")
     print("=" * 44)
-    web.run_app(app, host="0.0.0.0", port=PORT, print=None)
+    try:
+        web.run_app(app, host="0.0.0.0", port=PORT, print=None)
+    except OSError as e:
+        # Port déjà pris (10048 sous Windows, 98 sous Linux) : un autre
+        # WiFiMouse tourne déjà, probablement le lancement automatique.
+        # Ce n'est pas un plantage : le dire clairement au lieu d'un traceback,
+        # et rappeler que le PIN ci-dessus n'est pas celui de l'instance active.
+        if e.errno not in (98, 10048):
+            raise
+        print(f"WiFiMouse tourne déjà sur le port {PORT} : cette fenêtre peut être fermée.")
+        print("Le PIN ci-dessus ne sert pas ; celui de l'instance déjà lancée est")
+        print("dans logs/server.log. Sur le téléphone, utilise l'adresse ci-dessus.")

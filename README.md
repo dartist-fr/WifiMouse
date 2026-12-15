@@ -16,7 +16,7 @@ L'appareil est ensuite mémorisé localement dans `trusted.json`. Ce fichier con
 
 Le raccourci du dossier Démarrage doit pointer vers `start_hidden.vbs`, et non vers `start.bat`. Pour le remplacer : ouvre `shell:startup`, supprime uniquement l'ancien raccourci WiFiMouse, puis crée un raccourci vers le fichier `start_hidden.vbs` du dossier du projet. Pour arrêter le serveur, utilise le Gestionnaire des tâches et termine le processus Python correspondant. Les journaux sont écrits dans `logs/server.log` ; ce dossier est ignoré par Git.
 
-Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise toujours `start.bat`.
+Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise toujours `start.bat`. Le lanceur discret vérifie les dépendances Python avant de démarrer et ne les installe que si un module requis manque ; tout échec de démarrage, y compris un module manquant, est consigné dans `logs/server.log`.
 
 ## Utilisation
 
