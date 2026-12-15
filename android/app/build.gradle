@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'fr.dartist.wifimouse'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'fr.dartist.wifimouse'
+        minSdk 26
+        targetSdk 34
+        versionCode 3
+        versionName '0.3.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Icône copiée depuis la racine du repo (même logo que la PWA)
+tasks.register('copyLauncherIcon', Copy) {
+    from rootProject.file('../icon-512.png')
+    into layout.projectDirectory.dir('src/main/res/mipmap-xxxhdpi')
+    rename { 'ic_launcher.png' }
+}
+tasks.register('copyLauncherIconRound', Copy) {
+    from rootProject.file('../icon-512.png')
+    into layout.projectDirectory.dir('src/main/res/mipmap-xxxhdpi')
+    rename { 'ic_launcher_round.png' }
+}
+preBuild.dependsOn copyLauncherIcon, copyLauncherIconRound

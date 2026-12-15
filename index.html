@@ -23,8 +23,6 @@
   /* Connexion */
   #login { height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:20px; }
   #login h1 { margin:0; font-size:22px; font-weight:600; }
-  #pin { width:190px; text-align:center; font-size:28px; letter-spacing:8px; padding:10px; background:#111; color:#fff;
-    border:1px solid #333; border-radius:14px; }
   #go { background:var(--on); color:#fff; padding:13px 34px; border-radius:999px; font-size:16px; }
   #err { color:#ff6b6b; font-size:14px; min-height:18px; text-align:center; }
 
@@ -221,8 +219,7 @@
 
 <div id="login">
   <h1>WiFi Mouse</h1>
-  <input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" autocomplete="off">
-  <button id="go">Connexion</button>
+  <button id="go">Se connecter</button>
   <div id="err"></div>
 </div>
 
@@ -405,22 +402,19 @@ let ws, authed = false, features = {}, manual = false, retry = null;
 function send(o) { if (ws && ws.readyState === 1 && authed) ws.send(JSON.stringify(o)); }
 const hot = s => send({ t: 'hotkey', keys: s.toLowerCase().split('+').filter(Boolean) });
 
-// ================= Connexion (PIN une seule fois, ensuite jeton) =================
+// ================= Connexion (sans PIN : choix de l'appareil dans l'appli) =================
 function showLogin(msg) {
   $('#app').style.display = 'none';
   $('#login').style.display = 'flex';
   $('#err').textContent = msg || '';
-  const hasToken = !!localStorage.getItem('wm_token');
-  $('#pin').style.display = hasToken ? 'none' : 'block';
-  $('#go').textContent = hasToken ? 'Reconnecter' : 'Connexion';
 }
 
-function connect(pin) {
+function connect() {
   clearTimeout(retry);
   manual = false;
   const token = localStorage.getItem('wm_token') || '';
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token, pin: pin || '' }));
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token }));
   ws.onmessage = e => {
     if (typeof e.data !== 'string') { drawFrame(e.data); return; }
     const d = JSON.parse(e.data);
@@ -437,23 +431,23 @@ function connect(pin) {
       $('#off').style.display = 'none';
       if ($('#scr').style.display === 'flex') scrCfg(true);
     } else if (d.t === 'bad') {
+      // Ancien serveur qui exige encore un PIN : le mettre à jour sur le PC.
       localStorage.removeItem('wm_token');
       manual = true;
-      showLogin(pin ? 'PIN incorrect' : 'Saisis le PIN affiché sur le PC');
+      showLogin('Serveur WiFiMouse à mettre à jour sur le PC');
     }
   };
   ws.onclose = () => {
     const was = authed; authed = false;
     if (manual) return;
     if (was) $('#off').style.display = 'block';
-    else if (localStorage.getItem('wm_token') && $('#app').style.display !== 'flex') showLogin('Serveur injoignable, nouvel essai…');
-    if (localStorage.getItem('wm_token')) retry = setTimeout(() => connect(), 2000);
+    else if ($('#app').style.display !== 'flex') showLogin('Serveur injoignable, nouvel essai…');
+    retry = setTimeout(() => connect(), 2000);
   };
 }
-$('#go').onclick = () => { $('#err').textContent = ''; connect($('#pin').value.trim()); };
-$('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
+$('#go').onclick = () => { $('#err').textContent = ''; connect(); };
 function disconnect() { manual = true; authed = false; clearTimeout(retry); try { ws.close(); } catch {} showLogin('Déconnecté'); }
-if (localStorage.getItem('wm_token')) connect(); else showLogin('');
+connect();  // connexion automatique, sans PIN
 
 // ================= Feuilles du bas =================
 function sheet(fill) {

@@ -8,9 +8,9 @@ Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackp
 2. Télécharge ou clone ce dépôt sur le PC.
 3. Lance une première fois `start.bat` : il installe les dépendances et démarre le serveur dans une fenêtre.
 4. Pour le démarrage discret, crée un raccourci vers `start_hidden.vbs` dans le dossier Démarrage de Windows (Win + R, puis `shell:startup`). Le serveur se lancera ensuite sans fenêtre à chaque ouverture de session.
-5. Depuis le téléphone connecté au même Wi-Fi, ouvre l'adresse locale du PC sur le port `8765` et saisis le PIN affiché lors du premier lancement manuel. En arrière-plan, les informations de démarrage et le PIN sont conservés dans `logs/server.log` sur le PC. Ne partage jamais ce fichier.
+5. Sur le téléphone connecté au même Wi-Fi, ouvre l'appli WiFiMouse (dossier `android/`) : elle cherche les PC du réseau qui font tourner le serveur et les affiche dans **Appareils disponibles**. Touche ton PC pour le contrôler. Aucune adresse IP à saisir, aucun PIN : si l'adresse du PC change, l'appli le retrouve toute seule à la prochaine ouverture. Le bouton retour du téléphone ramène à la liste des appareils.
 
-L'appareil est ensuite mémorisé localement dans `trusted.json`. Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
+Chaque téléphone connecté reçoit un jeton mémorisé localement dans `trusted.json` (utilisé par les API fichiers). Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
 
 ## Démarrage en arrière-plan
 
@@ -32,13 +32,17 @@ Dans l'onglet **Applications** de WiFiMouse, ouvre **Gérer les applis** puis **
 
 Pour détecter une application Chrome, elle doit être installée dans Chrome et disposer d'un raccourci Windows. Si elle n'apparaît pas, ouvre Chrome, vérifie qu'elle est bien installée comme application, puis relance la détection.
 
+## Appli Android
+
+Le code source de l'appli téléphone est dans `android/` (Java, sans dépendance externe). Pour la compiler : JDK 17 + Android SDK 34, puis `gradle -p android assembleDebug` ; l'APK sort dans `android/app/build/outputs/apk/debug/`. À l'ouverture, l'appli envoie une recherche en broadcast UDP sur le port 8766, chaque serveur WiFiMouse répond avec son nom, et la liste **Appareils disponibles** permet de choisir le PC à contrôler.
+
 ## Installer WiFiMouse sans barre d'adresse
 
 Installe WiFiMouse comme **application** depuis le menu d'installation de Chrome, et non comme un simple favori ou raccourci d'onglet. Après l'installation, ferme l'onglet Chrome et ouvre WiFiMouse depuis son icône d'application (écran d'accueil Android ou menu des applications Windows). Le manifeste demande l'affichage autonome, sans barre d'adresse. Si tu ouvres l'adresse directement dans un onglet Chrome, la barre du navigateur reste normale et une page web ne peut pas la masquer elle-même.
 
 ## Sécurité
 
-WiFi Mouse est conçu pour un réseau local de confiance. Le serveur écoute sur le réseau local pour être joignable depuis le téléphone ; n'expose pas le port 8765 sur Internet et utilise un réseau Wi-Fi protégé. Les appareils appairés sont enregistrés localement dans `trusted.json`, ignoré par Git. Cette mise à jour retire du dépôt les anciens jetons exposés : après installation, chaque téléphone devra être appairé à nouveau avec le nouveau PIN. Après une première installation, seuls les appareils appairés peuvent utiliser les commandes et les API fichiers. Les tentatives PIN sont limitées avec un blocage temporaire par adresse IP.
+WiFi Mouse est conçu pour un réseau local de confiance, **sans PIN** : tout appareil connecté au même Wi-Fi qui choisit ce PC dans l'appli peut le contrôler, y compris ses fichiers. N'utilise donc WiFiMouse que sur ton Wi-Fi personnel protégé, n'expose jamais les ports 8765 (TCP) et 8766 (UDP, découverte) sur Internet, et arrête le serveur si des inconnus partagent ton réseau.
 
 Le trafic local HTTP/WebSocket n'est pas chiffré : évite les réseaux publics ou partagés.
 

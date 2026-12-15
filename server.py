@@ -2,8 +2,10 @@
 WiFi Mouse maison - serveur PC
 Installation :  pip install -r requirements.txt
 Lancement    :  python server.py
-Puis ouvre sur le téléphone (même WiFi) l'adresse affichée.
-Le PIN n'est demandé qu'à la première connexion de chaque appareil.
+L'appli téléphone (même WiFi) découvre ce PC automatiquement et le propose
+dans la liste des appareils disponibles : aucun PIN, aucune IP à saisir.
+Attention : tout appareil du réseau local peut alors contrôler ce PC.
+À n'utiliser que sur un WiFi de confiance.
 
 Fichiers créés à côté du script :
   trusted.json  appareils appairés (supprime-le pour tous les révoquer)
@@ -23,6 +25,7 @@ import socket
 import string
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
@@ -75,7 +78,7 @@ except ImportError:
     HAVE_SCREEN = False
 
 PORT = 8765
-PIN = f"{secrets.randbelow(10_000):04d}"
+DISCOVERY_PORT = 8766  # UDP : l'appli téléphone cherche les PC WiFiMouse ici
 ROOT = pathlib.Path(__file__).parent
 TRUSTED_FILE = ROOT / "trusted.json"
 APPS_FILE = ROOT / "apps.json"
@@ -198,29 +201,6 @@ def load_trusted():
 
 
 TRUSTED = load_trusted()
-AUTH_STATE = {}
-
-
-def auth_allowed(ip):
-    now = time.monotonic()
-    state = AUTH_STATE.get(ip)
-    if state is None or now - state["started"] > 60:
-        state = {"started": now, "fails": 0, "blocked_until": 0}
-        AUTH_STATE[ip] = state
-    if now < state["blocked_until"]:
-        return False
-    return True
-
-
-def auth_failed(ip):
-    now = time.monotonic()
-    state = AUTH_STATE.setdefault(ip, {"started": now, "fails": 0, "blocked_until": 0})
-    if now - state["started"] > 60:
-        state.update(started=now, fails=0, blocked_until=0)
-    state["fails"] += 1
-    if state["fails"] >= 5:
-        state["blocked_until"] = now + 60
-
 
 def get_brightness():
     if not HAVE_BRIGHTNESS:
@@ -425,9 +405,8 @@ async def stream_screen(ws, cfg):
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
     await ws.prepare(request)
-    ok, fails = False, 0
+    ok = False
     task, cfg = None, {"s": 0.5, "q": 55}
-    client_ip = request.remote or "unknown"
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -437,17 +416,11 @@ async def ws_handler(request):
             except ValueError:
                 continue
             if not ok:
-                extra = None
-                if not auth_allowed(client_ip):
-                    await ws.send_json({"t": "bad", "locked": True})
-                    await ws.close()
-                    continue
-                if d.get("t") == "auth" and d.get("token") in TRUSTED:
-                    extra = {}
-                elif d.get("t") == "auth" and d.get("pin") == PIN:
-                    extra = {"token": trust_new_device()}
-                if extra is not None:
-                    AUTH_STATE.pop(client_ip, None)
+                # Sans PIN (choix de Damien) : tout appareil du réseau local
+                # qui choisit ce PC dans l'appli est accepté et reçoit un
+                # jeton, réutilisé ensuite pour les API fichiers.
+                if d.get("t") == "auth":
+                    extra = {} if d.get("token") in TRUSTED else {"token": trust_new_device()}
                     ok = True
                     brightness = get_brightness()
                     await ws.send_json({"t": "ok", "apps": apps_list(), "host": socket.gethostname(),
@@ -457,11 +430,7 @@ async def ws_handler(request):
                                         # sans que cela signifie que l'écriture est impossible.
                                         "features": {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS}, **extra})
                 else:
-                    fails += 1
-                    auth_failed(client_ip)
                     await ws.send_json({"t": "bad"})
-                    if fails >= 5:
-                        await ws.close()
                 continue
             if d.get("t") == "brightness":
                 if HAVE_BRIGHTNESS:
@@ -661,10 +630,46 @@ def local_ip():
         s.close()
 
 
+DISCOVERY_REQUEST = b"WIFIMOUSE_DISCOVER_V1"
+
+
+def discovery_reply():
+    return json.dumps({"app": "WiFiMouse", "name": socket.gethostname(),
+                       "port": PORT, "version": 1}).encode()
+
+
+def discovery_loop():
+    """Répond aux recherches de l'appli téléphone (broadcast UDP local).
+
+    C'est ce qui remplace la saisie d'IP : même si l'adresse du PC change,
+    l'appli le retrouve et le propose dans « Appareils disponibles ».
+    """
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", DISCOVERY_PORT))
+    except OSError as e:
+        print("Découverte réseau indisponible :", e)
+        return
+    while True:
+        try:
+            data, addr = sock.recvfrom(1024)
+            if data.strip() == DISCOVERY_REQUEST:
+                sock.sendto(discovery_reply(), addr)
+        except OSError:
+            return
+
+
+async def api_info(request):
+    return web.json_response({"app": "WiFiMouse", "name": socket.gethostname(),
+                              "port": PORT, "version": 1})
+
+
 app = web.Application(client_max_size=100 * 1024 * 1024)
 app.add_routes([
     web.get("/", index),
     web.get("/ws", ws_handler),
+    web.get("/api/info", api_info),
     web.get("/api/apps", api_apps),
     web.post("/api/apps", api_apps),
     web.get("/api/ls", api_ls),
@@ -678,21 +683,20 @@ if __name__ == "__main__":
     load_apps()
     print("=" * 44)
     print(f"  Adresse : http://{local_ip()}:{PORT}")
-    print(f"  PIN     : {PIN}  (4 chiffres, une seule fois par appareil)")
+    print("  Ouvre l'appli WiFiMouse sur le téléphone et choisis ce PC dans la liste.")
     if not HAVE_BRIGHTNESS:
         print("  Réglage luminosité indisponible : pip install screen-brightness-control")
     if not HAVE_SCREEN:
         print("  Bureau à distance désactivé : pip install mss pillow")
     print("=" * 44)
+    threading.Thread(target=discovery_loop, daemon=True).start()
     try:
         web.run_app(app, host="0.0.0.0", port=PORT, print=None)
     except OSError as e:
         # Port déjà pris (10048 sous Windows, 98 sous Linux) : un autre
         # WiFiMouse tourne déjà, probablement le lancement automatique.
         # Ce n'est pas un plantage : le dire clairement au lieu d'un traceback,
-        # et rappeler que le PIN ci-dessus n'est pas celui de l'instance active.
         if e.errno not in (98, 10048):
             raise
         print(f"WiFiMouse tourne déjà sur le port {PORT} : cette fenêtre peut être fermée.")
-        print("Le PIN ci-dessus ne sert pas ; celui de l'instance déjà lancée est")
-        print("dans logs/server.log. Sur le téléphone, utilise l'adresse ci-dessus.")
+        print("Sur le téléphone, choisis ce PC dans la liste des appareils disponibles.")
