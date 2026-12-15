@@ -1297,7 +1297,10 @@ def apply_update_zip(data, root=ROOT):
         raise ValueError("archive sans server.py ni index.html : mise à jour refusée")
     # Contrôle syntaxe du nouveau serveur avant de toucher à l'existant.
     if "server.py" in members:
-        compile(archive.read(members["server.py"]).decode("utf-8"), "server.py", "exec")
+        try:
+            compile(archive.read(members["server.py"]).decode("utf-8"), "server.py", "exec")
+        except (SyntaxError, UnicodeDecodeError) as e:
+            raise ValueError("nouveau server.py invalide, mise à jour refusée") from e
     backup = backup_current(root)
     updated = []
     try:
@@ -1488,28 +1491,34 @@ async def api_info(request):
     return web.json_response(server_info())
 
 
-app = web.Application(client_max_size=2 * 1024 * 1024 * 1024)  # gros fichiers en streaming
-app.add_routes([
-    web.get("/", index),
-    web.get("/ws", ws_handler),
-    web.get("/api/info", api_info),
-    web.get("/api/apps", api_apps),
-    web.post("/api/apps", api_apps),
-    web.get("/api/ls", api_ls),
-    web.get("/api/dl", api_dl),
-    web.post("/api/up", api_up),
-    web.post("/api/open", api_open),
-    web.post("/api/pair", api_pair),
-    web.get("/api/clipboard", api_clipboard),
-    web.post("/api/clipboard", api_clipboard),
-    web.post("/api/share", api_share),
-    web.post("/api/file", api_file),
-    web.get("/api/search", api_search),
-    web.get("/api/update/check", api_update_check),
-    web.post("/api/update/apply", api_update_apply),
-    web.post("/api/update/rollback", api_update_rollback),
-    *[web.get(path, static_handler(f, c)) for path, (f, c) in STATIC.items()],
-])
+def make_app():
+    """Application aiohttp (factorisée pour les tests)."""
+    application = web.Application(client_max_size=2 * 1024 * 1024 * 1024)
+    application.add_routes([
+        web.get("/", index),
+        web.get("/ws", ws_handler),
+        web.get("/api/info", api_info),
+        web.get("/api/apps", api_apps),
+        web.post("/api/apps", api_apps),
+        web.get("/api/ls", api_ls),
+        web.get("/api/dl", api_dl),
+        web.post("/api/up", api_up),
+        web.post("/api/open", api_open),
+        web.post("/api/pair", api_pair),
+        web.get("/api/clipboard", api_clipboard),
+        web.post("/api/clipboard", api_clipboard),
+        web.post("/api/share", api_share),
+        web.post("/api/file", api_file),
+        web.get("/api/search", api_search),
+        web.get("/api/update/check", api_update_check),
+        web.post("/api/update/apply", api_update_apply),
+        web.post("/api/update/rollback", api_update_rollback),
+        *[web.get(path, static_handler(f, c)) for path, (f, c) in STATIC.items()],
+    ])
+    return application
+
+
+app = make_app()
 
 if __name__ == "__main__":
     load_apps()

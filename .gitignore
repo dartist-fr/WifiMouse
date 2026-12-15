@@ -15,3 +15,7 @@ android/build/
 android/local.properties
 *.apk
 android/app/src/main/res/mipmap-xxxhdpi/*.png
+
+# Mise à jour serveur
+backup/
+.update-tmp-*/
