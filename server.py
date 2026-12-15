@@ -20,6 +20,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shutil
 import secrets
 import socket
 import string
@@ -27,6 +29,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import uuid
 import webbrowser
 
 # Doit être fait AVANT pynput/mss : coordonnées écran identiques partout (Windows HiDPI)
@@ -60,8 +64,40 @@ if __name__ == "__main__":
         _log_file.write(_startup + "\n")
 
 from aiohttp import web, WSMsgType
-from pynput.keyboard import Controller as Keyboard, Key
-from pynput.mouse import Button, Controller as Mouse
+
+VERSION = "0.4.0"
+GITHUB_REPO = "dartist-fr/WifiMouse"
+
+try:
+    from pynput.keyboard import Controller as Keyboard, Key
+    from pynput.mouse import Button, Controller as Mouse
+    HAVE_INPUT = True
+except Exception:  # headless / tests / pynput absent : le serveur démarre quand même
+    HAVE_INPUT = False
+
+    class _FakeAttr:
+        def __getattr__(self, name):
+            return name
+
+    Key = _FakeAttr()
+    Button = _FakeAttr()
+
+    class _FakeController:
+        """Contrôleur factice : enregistre les appels, ne touche pas au système."""
+        def __init__(self):
+            self.position = (0, 0)
+            self.calls = []
+        def move(self, dx, dy):
+            self.calls.append(("move", dx, dy))
+            self.position = (self.position[0] + dx, self.position[1] + dy)
+        def click(self, button, n=1): self.calls.append(("click", button, n))
+        def press(self, key): self.calls.append(("press", key))
+        def release(self, key): self.calls.append(("release", key))
+        def scroll(self, dx, dy): self.calls.append(("scroll", dx, dy))
+        def type(self, text): self.calls.append(("type", text))
+
+    Mouse = _FakeController
+    Keyboard = _FakeController
 
 try:
     import screen_brightness_control as sbc
@@ -74,10 +110,46 @@ try:
     import mss
     from PIL import Image, ImageDraw
     HAVE_SCREEN = True
-except ImportError:
+except Exception:
     HAVE_SCREEN = False
 
 PORT = 8765
+MAX_TEXT = 10000
+MAX_CLIPBOARD = 100000
+FEATURES = {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS, "input": HAVE_INPUT,
+            "clipboard": True, "presentation": True, "power": os.name == "nt",
+            "share": True, "update": True, "files": True, "apps": True}
+
+
+def format_mac(node):
+    """Formate un entier MAC (uuid.getnode) en AA:BB:CC:DD:EE:FF, ou None si invalide."""
+    try:
+        node = int(node)
+    except (TypeError, ValueError):
+        return None
+    if node <= 0 or node >= 1 << 48:
+        return None
+    # Bit multicast du premier octet : uuid.getnode() renvoie un nombre
+    # aléatoire (bit positionné) quand aucune MAC réelle n'est trouvée.
+    if (node >> 40) & 1:
+        return None
+    return ":".join(f"{(node >> shift) & 0xFF:02X}" for shift in range(40, -1, -8))
+
+
+def get_mac():
+    try:
+        return format_mac(uuid.getnode())
+    except Exception:
+        return None
+
+
+def server_info():
+    mac = get_mac()
+    return {"app": "WiFiMouse", "name": socket.gethostname(),
+            "hostname": socket.gethostname(), "port": PORT,
+            "version": VERSION, "protocol": 1, "mac": mac,
+            "wol_available": bool(mac), "features": dict(FEATURES)}
+
 DISCOVERY_PORT = 8766  # UDP : l'appli téléphone cherche les PC WiFiMouse ici
 ROOT = pathlib.Path(__file__).parent
 TRUSTED_FILE = ROOT / "trusted.json"
@@ -99,13 +171,14 @@ def apps_list():
     for name, v in load_apps().items():
         if isinstance(v, dict):
             out.append({"name": name, "icon": v.get("icon", ""), "kind": v.get("kind", "command"),
-                        "id": v.get("id", name)})
+                        "id": v.get("id", name), "favorite": bool(v.get("favorite"))})
         else:
-            out.append({"name": name, "icon": "", "kind": "command", "id": name})
+            out.append({"name": name, "icon": "", "kind": "command", "id": name, "favorite": False})
+    out.sort(key=lambda a: (not a["favorite"], a["name"].casefold()))
     return out
 
 
-def discover_apps():
+def _discover_apps_uncached():
     """Détecte les raccourcis Windows, dont les PWA Chrome installées."""
     if os.name != "nt":
         return []
@@ -173,6 +246,19 @@ ConvertTo-Json -InputObject @($items) -Compress -Depth 3
         return sorted(found, key=lambda a: a["name"].casefold())
     except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
         return []
+
+
+_discover_cache = {"at": 0.0, "apps": None}
+
+
+def discover_apps(force=False):
+    """Détection cachée 60 s : PowerShell est lent, inutile à chaque connexion."""
+    now = time.monotonic()
+    if not force and _discover_cache["apps"] is not None and now - _discover_cache["at"] < 60:
+        return list(_discover_cache["apps"])
+    apps = _discover_apps_uncached()
+    _discover_cache.update(at=now, apps=apps)
+    return list(apps)
 
 
 def save_apps(apps):
@@ -283,8 +369,19 @@ _monitor = None
 def monitor():
     global _monitor
     if _monitor is None:
-        with mss.mss() as sct:
-            _monitor = dict(sct.monitors[1])
+        if HAVE_SCREEN:
+            with mss.mss() as sct:
+                _monitor = dict(sct.monitors[1])
+        elif os.name == "nt":
+            try:
+                import ctypes
+                _monitor = {"left": 0, "top": 0,
+                            "width": ctypes.windll.user32.GetSystemMetrics(0),
+                            "height": ctypes.windll.user32.GetSystemMetrics(1)}
+            except Exception:
+                _monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
+        else:
+            _monitor = {"left": 0, "top": 0, "width": 1920, "height": 1080}
     return _monitor
 
 
@@ -302,31 +399,248 @@ POWER = {
     "shutdown": "shutdown /s /t 10",
     "cancel": "shutdown /a",
 }
+POWER_CONFIRM = {"sleep", "restart", "shutdown"}
+_power_last = {}
+
+
+def validate_power(d, now=None):
+    """Validation pure d'une commande d'alimentation. Retourne (ok, erreur)."""
+    action = d.get("a") if isinstance(d, dict) else None
+    if action not in POWER:
+        return False, "action inconnue"
+    if action in POWER_CONFIRM and d.get("confirm") is not True:
+        return False, "confirmation requise"
+    now = time.monotonic() if now is None else now
+    if action in POWER_CONFIRM and now - _power_last.get(action, -99) < 3:
+        return False, "trop de demandes, réessaie dans quelques secondes"
+    return True, ""
+
+
+def clamp_int(value, lo, hi, default=0):
+    try:
+        return max(lo, min(hi, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def clamp_float(value, lo, hi, default=0.0):
+    try:
+        return max(lo, min(hi, float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def valid_http_url(u):
+    if not isinstance(u, str) or len(u) > 2048:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(u)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+# ---------------- Presse-papiers PC ----------------
+_clipboard_memory = {"text": ""}
+
+
+def clipboard_hash(text):
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def _win_clipboard_get():
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    CF_UNICODETEXT = 13
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    if not user32.OpenClipboard(None):
+        raise OSError("presse-papiers occupé")
+    try:
+        if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return ""
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        if not handle:
+            return ""
+        ptr = kernel32.GlobalLock(handle)
+        if not ptr:
+            return ""
+        try:
+            return ctypes.wstring_at(ptr)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+
+
+def _win_clipboard_set(text):
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    data = text.encode("utf-16-le") + b"\x00\x00"
+    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+    if not handle:
+        raise OSError("allocation presse-papiers impossible")
+    ptr = kernel32.GlobalLock(handle)
+    if not ptr:
+        kernel32.GlobalFree(handle)
+        raise OSError("presse-papiers inaccessible")
+    ctypes.memmove(ptr, data, len(data))
+    kernel32.GlobalUnlock(handle)
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(handle)
+        raise OSError("presse-papiers occupé")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            raise OSError("écriture presse-papiers refusée")
+    finally:
+        user32.CloseClipboard()
+
+
+def clipboard_get():
+    """(texte, backend). Hors Windows : mémoire du serveur (documenté, pas un faux succès système)."""
+    if os.name == "nt":
+        return _win_clipboard_get()[:MAX_CLIPBOARD], "windows"
+    return _clipboard_memory["text"], "memory"
+
+
+def clipboard_set(text):
+    text = str(text)[:MAX_CLIPBOARD]
+    if os.name == "nt":
+        _win_clipboard_set(text)
+        return "windows"
+    _clipboard_memory["text"] = text
+    return "memory"
+
+
+# ---------------- Mode présentation ----------------
+# Mapping pur et testable. "black"/"white" (touches B/W) ne fonctionnent
+# que pendant un diaporama PowerPoint/Google Slides plein écran.
+PRESENT_KEYS = {
+    "next": ["pagedown"], "prev": ["pageup"],
+    "first": ["ctrl", "home"], "last": ["ctrl", "end"],
+    "black": ["b"], "white": ["w"],
+    "start": ["f5"], "stop": ["esc"],
+}
+
+
+def presentation_keys(action):
+    return list(PRESENT_KEYS.get(action, []))
+
+
+class _LaserOverlay:
+    """Point rouge toujours au premier plan (tkinter), gardé par try.
+
+    Si tkinter est absent ou sans affichage, on retombe sur le curseur seul.
+    """
+    def __init__(self):
+        self._queue = None
+        self._failed = False
+        self._lock = threading.Lock()
+
+    def move(self, fx, fy):
+        if self._failed:
+            return False
+        with self._lock:
+            if self._queue is None:
+                import queue
+                self._queue = queue.Queue()
+                threading.Thread(target=self._run, daemon=True).start()
+        self._queue.put((fx, fy, time.monotonic()))
+        return True
+
+    def _run(self):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+            root.overrideredirect(True)
+            root.attributes("-topmost", True)
+            try:
+                root.attributes("-transparentcolor", "white")
+            except Exception:
+                pass
+            canvas = tk.Canvas(root, width=28, height=28, bg="white", highlightthickness=0)
+            canvas.pack()
+            canvas.create_oval(4, 4, 24, 24, fill="red", outline="darkred")
+            root.withdraw()
+            last_move = [0.0]
+
+            def poll():
+                try:
+                    while True:
+                        fx, fy, at = self._queue.get_nowait()
+                        m = monitor()
+                        root.geometry(f"+{int(m['left'] + fx * m['width']) - 14}"
+                                      f"+{int(m['top'] + fy * m['height']) - 14}")
+                        root.deiconify()
+                        root.attributes("-topmost", True)
+                        last_move[0] = at
+                except Exception:
+                    pass
+                if last_move[0] and time.monotonic() - last_move[0] > 4:
+                    root.withdraw()
+                    last_move[0] = 0.0
+                root.after(16, poll)
+            poll()
+            root.mainloop()
+        except Exception:
+            self._failed = True
+
+
+laser = _LaserOverlay()
 
 
 def handle(d):
+    """Exécute une commande WS validée. Retourne un dict de résultat ou None."""
+    if not isinstance(d, dict):
+        return {"ok": False, "error": "commande invalide"}
     t = d.get("t")
     if t == "move":
-        mouse.move(int(d.get("dx", 0)), int(d.get("dy", 0)))
-    elif t == "abs" and HAVE_SCREEN:
-        move_abs(d.get("x", 0), d.get("y", 0))
+        mouse.move(clamp_int(d.get("dx", 0), -500, 500), clamp_int(d.get("dy", 0), -500, 500))
+    elif t == "abs":
+        move_abs(clamp_float(d.get("x", 0), 0, 1), clamp_float(d.get("y", 0), 0, 1))
     elif t == "click":
-        mouse.click(BUTTONS.get(d.get("b"), Button.left), int(d.get("n", 1)))
-    elif t == "down":
-        mouse.press(BUTTONS.get(d.get("b"), Button.left))
-    elif t == "up":
-        mouse.release(BUTTONS.get(d.get("b"), Button.left))
+        button = BUTTONS.get(d.get("b"))
+        if button is None:
+            return {"ok": False, "error": "bouton inconnu"}
+        mouse.click(button, clamp_int(d.get("n", 1), 1, 3, 1))
+    elif t in ("down", "up"):
+        button = BUTTONS.get(d.get("b"))
+        if button is None:
+            return {"ok": False, "error": "bouton inconnu"}
+        (mouse.press if t == "down" else mouse.release)(button)
     elif t == "scroll":
-        mouse.scroll(0, max(-12, min(12, int(d.get("dy", 0)))))
+        mouse.scroll(0, clamp_int(d.get("dy", 0), -12, 12))
     elif t == "text":
-        kb.type(str(d.get("s", "")))
+        kb.type(str(d.get("s", ""))[:MAX_TEXT])
     elif t == "hotkey":
-        hotkey(d.get("keys", []))
+        keys = d.get("keys", [])
+        if not isinstance(keys, list) or not (1 <= len(keys) <= 5):
+            return {"ok": False, "error": "raccourci invalide"}
+        names = [str(k).lower().strip()[:20] for k in keys]
+        if any(resolve(n) is None for n in names):
+            return {"ok": False, "error": "touche inconnue"}
+        hotkey(names)
+    elif t == "present":
+        action = d.get("a")
+        if action == "laser":
+            fx = clamp_float(d.get("x", 0), 0, 1)
+            fy = clamp_float(d.get("y", 0), 0, 1)
+            move_abs(fx, fy)
+            laser.move(fx, fy)
+        elif action in PRESENT_KEYS:
+            hotkey(presentation_keys(action))
+        else:
+            return {"ok": False, "error": "action de présentation inconnue"}
     elif t == "volume":
-        direction = int(d.get("direction", 0))
+        direction = clamp_int(d.get("direction", 0), -1, 1)
         if os.name == "nt" and direction in (-1, 1):
-            # Utilise directement les touches multimédia Windows :
-            # VK_VOLUME_DOWN (0xAE) / VK_VOLUME_UP (0xAF).
             import ctypes
             vk = 0xAF if direction > 0 else 0xAE
             ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
@@ -334,7 +648,7 @@ def handle(d):
         elif direction in (-1, 1):
             hotkey(["volup" if direction > 0 else "voldown"])
     elif t == "app":
-        name = str(d.get("name", ""))
+        name = str(d.get("name", ""))[:120]
         entry = load_apps().get(name)  # le téléphone n'envoie qu'un nom, jamais une commande
         if isinstance(entry, dict) and entry.get("kind") in ("windows", "chrome_pwa"):
             shortcut = entry.get("shortcut")
@@ -350,27 +664,46 @@ def handle(d):
             cmd = app_command(name)
             if cmd:
                 subprocess.Popen(cmd, shell=True)
+            else:
+                return {"ok": False, "error": "application inconnue"}
     elif t == "bs":
-        for _ in range(min(int(d.get("n", 1)), 50)):
+        for _ in range(clamp_int(d.get("n", 1), 0, 50, 1)):
             kb.press(Key.backspace)
             kb.release(Key.backspace)
-    elif t == "power" and os.name == "nt":
-        cmd = POWER.get(d.get("a"))
-        if cmd:
-            subprocess.Popen(cmd, shell=True)
+    elif t == "power":
+        ok, error = validate_power(d)
+        if not ok:
+            return {"ok": False, "error": error, "action": d.get("a")}
+        if os.name != "nt":
+            return {"ok": False, "error": "alimentation disponible sous Windows uniquement",
+                    "action": d.get("a")}
+        _power_last[d["a"]] = time.monotonic()
+        subprocess.Popen(POWER[d["a"]], shell=True)
+        return {"ok": True, "action": d["a"]}
     elif t == "url":
         u = str(d.get("u", ""))
-        if u.startswith(("http://", "https://")):
-            webbrowser.open(u)
+        if not valid_http_url(u):
+            return {"ok": False, "error": "adresse invalide (http/https uniquement)"}
+        webbrowser.open(u)
+    else:
+        return {"ok": False, "error": "commande inconnue"}
+    return {"ok": True}
 
 
 # ---------------- Bureau à distance ----------------
 
+_mss_local = threading.local()
+
+
 def grab_jpeg(scale, quality):
-    with mss.mss() as sct:
-        mon = sct.monitors[1]
-        shot = sct.grab(mon)
-        img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+    # mss réutilisé par thread (to_thread) : pas de recréation à chaque image.
+    sct = getattr(_mss_local, "sct", None)
+    if sct is None:
+        sct = mss.mss()
+        _mss_local.sct = sct
+    mon = sct.monitors[1]
+    shot = sct.grab(mon)
+    img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
     if scale < 1:
         img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.BILINEAR)
     # curseur dessiné à la main (mss ne le capture pas)
@@ -397,7 +730,8 @@ async def stream_screen(ws, cfg):
         except Exception as e:
             print("Erreur capture :", e)
             await asyncio.sleep(1)
-        await asyncio.sleep(max(0.0, 0.1 - (loop.time() - t0)))
+        fps = clamp_int(cfg.get("fps", 10), 1, 30, 10)
+        await asyncio.sleep(max(0.0, 1.0 / fps - (loop.time() - t0)))
 
 
 # ---------------- WebSocket ----------------
@@ -406,7 +740,7 @@ async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
     await ws.prepare(request)
     ok = False
-    task, cfg = None, {"s": 0.5, "q": 55}
+    task, cfg = None, {"s": 0.5, "q": 55, "fps": 10}
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -423,12 +757,15 @@ async def ws_handler(request):
                     extra = {} if d.get("token") in TRUSTED else {"token": trust_new_device()}
                     ok = True
                     brightness = get_brightness()
+                    info = server_info()
                     await ws.send_json({"t": "ok", "apps": apps_list(), "host": socket.gethostname(),
+                                        "version": VERSION, "mac": info["mac"],
+                                        "wol_available": info["wol_available"],
                                         "brightness": brightness,
                                         # Afficher le réglage dès que le module est disponible.
                                         # La lecture initiale peut échouer sur certains écrans Windows,
                                         # sans que cela signifie que l'écriture est impossible.
-                                        "features": {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS}, **extra})
+                                        "features": dict(FEATURES), **extra})
                 else:
                     await ws.send_json({"t": "bad"})
                 continue
@@ -441,7 +778,8 @@ async def ws_handler(request):
                     continue
                 if d.get("on"):
                     cfg["s"] = min(1.0, max(0.2, float(d.get("s", 0.5))))
-                    cfg["q"] = min(90, max(20, int(d.get("q", 55))))
+                    cfg["q"] = clamp_int(d.get("q", 55), 20, 90, 55)
+                    cfg["fps"] = clamp_int(d.get("fps", 10), 1, 30, 10)
                     if task is None or task.done():
                         task = asyncio.create_task(stream_screen(ws, cfg))
                 elif task:
@@ -449,7 +787,14 @@ async def ws_handler(request):
                     task = None
                 continue
             try:
-                handle(d)
+                # Commandes potentiellement lentes hors boucle d'événements ;
+                # souris/clavier restent directs pour la latence du trackpad.
+                if d.get("t") in ("text", "app", "power", "url"):
+                    result = await asyncio.to_thread(handle, d)
+                else:
+                    result = handle(d)
+                if isinstance(result, dict) and (not result.get("ok") or d.get("t") == "power"):
+                    await ws.send_json({"t": "result", "cmd": d.get("t"), **result})
             except Exception as e:  # une commande ratée ne doit pas couper la session
                 print("Erreur commande :", e)
     finally:
@@ -473,13 +818,15 @@ def drives():
 async def api_apps(request):
     check(request)
     if request.method == "GET":
-        return web.json_response({"apps": apps_list(), "available": discover_apps()})
+        force = request.query.get("force") == "1"
+        available = await asyncio.to_thread(discover_apps, force)
+        return web.json_response({"apps": apps_list(), "available": available})
     data = await request.json()
     apps = load_apps()
     action = data.get("action")
     if action == "add":
         candidate_id = str(data.get("id", ""))
-        candidate = next((a for a in discover_apps() if a["id"] == candidate_id), None)
+        candidate = next((a for a in await asyncio.to_thread(discover_apps) if a["id"] == candidate_id), None)
         if not candidate:
             raise web.HTTPNotFound(text="Application introuvable")
         name = candidate["name"]
@@ -489,6 +836,16 @@ async def api_apps(request):
                 name = f"{base} ({n})"
                 n += 1
         apps[name] = {k: candidate[k] for k in ("id", "icon", "kind", "shortcut", "target", "arguments")}
+        save_apps(apps)
+    elif action == "toggle_favorite":
+        name = str(data.get("name", ""))
+        if name not in apps:
+            raise web.HTTPNotFound()
+        entry = apps[name]
+        if isinstance(entry, str):
+            entry = {"cmd": entry, "icon": "", "kind": "command", "id": name}
+        entry["favorite"] = not bool(entry.get("favorite"))
+        apps[name] = entry
         save_apps(apps)
     elif action == "remove":
         name = str(data.get("name", ""))
@@ -516,7 +873,7 @@ async def api_ls(request):
         raw = str(pathlib.Path.home())
     if raw == "":
         if os.name == "nt":
-            items = [{"name": d, "path": d, "dir": True, "size": 0} for d in drives()]
+            items = [{"name": d, "path": d, "dir": True, "size": 0, "mtime": 0} for d in drives()]
             return web.json_response({"path": "", "parent": None, "items": items})
         raw = "/"
     p = pathlib.Path(raw).expanduser()
@@ -527,10 +884,13 @@ async def api_ls(request):
         for e in os.scandir(p):
             try:
                 isd = e.is_dir()
-                size = 0 if isd else e.stat().st_size
+                st = e.stat()
+                size = 0 if isd else st.st_size
+                mtime = int(st.st_mtime)
             except OSError:
                 continue
-            items.append({"name": e.name, "path": str(pathlib.Path(e.path)), "dir": isd, "size": size})
+            items.append({"name": e.name, "path": str(pathlib.Path(e.path)), "dir": isd,
+                          "size": size, "mtime": mtime})
     except PermissionError:
         raise web.HTTPForbidden()
     items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
@@ -561,12 +921,32 @@ def unique(path):
         n += 1
 
 
+def share_dir():
+    """Dossier de réception des partages Android : Téléchargements/WiFiMouse."""
+    base = pathlib.Path.home() / "Downloads"
+    if not base.is_dir():
+        base = pathlib.Path.home()
+    dest = base / "WiFiMouse"
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def open_path(p):
+    if os.name == "nt":
+        os.startfile(p)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(p)])
+    else:
+        subprocess.Popen(["xdg-open", str(p)])
+
+
 async def api_up(request):
     check(request)
-    dest = pathlib.Path(request.query.get("path", "")).expanduser()
+    raw = request.query.get("path", "")
+    dest = pathlib.Path(raw).expanduser() if raw else share_dir()
     if not dest.is_dir():
         raise web.HTTPBadRequest()
-    saved = []
+    saved, paths = [], []
     reader = await request.multipart()
     async for part in reader:
         if not part.filename:
@@ -574,12 +954,18 @@ async def api_up(request):
         target = unique(dest / pathlib.Path(part.filename).name)
         with open(target, "wb") as f:
             while True:
-                chunk = await part.read_chunk()
+                chunk = await part.read_chunk(256 * 1024)
                 if not chunk:
                     break
                 f.write(chunk)
         saved.append(target.name)
-    return web.json_response({"saved": saved})
+        paths.append(str(target))
+        if request.query.get("open") == "1":
+            try:
+                open_path(target)
+            except OSError:
+                pass
+    return web.json_response({"saved": saved, "paths": paths, "dir": str(dest)})
 
 
 async def api_open(request):
@@ -588,13 +974,183 @@ async def api_open(request):
     p = pathlib.Path(str(d.get("path", "")))
     if not p.exists():
         raise web.HTTPNotFound()
-    if os.name == "nt":
-        os.startfile(p)
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(p)])
-    else:
-        subprocess.Popen(["xdg-open", str(p)])
+    open_path(p)
     return web.json_response({"ok": True})
+
+
+# ---------------- Presse-papiers / appairage / partage ----------------
+
+async def api_pair(request):
+    """Émet un jeton pour l'appli Android native (partage, presse-papiers).
+
+    Même modèle de confiance que le WebSocket, sans PIN : tout appareil du
+    réseau local peut obtenir un jeton. Réseau de confiance uniquement.
+    """
+    return web.json_response({"token": trust_new_device(), "name": socket.gethostname(),
+                              "version": VERSION})
+
+
+async def api_clipboard(request):
+    check(request)
+    if request.method == "GET":
+        try:
+            text, backend = await asyncio.to_thread(clipboard_get)
+        except OSError as e:
+            raise web.HTTPServiceUnavailable(text=str(e))
+        return web.json_response({"text": text, "hash": clipboard_hash(text), "backend": backend})
+    data = await request.json()
+    text = str(data.get("text", ""))
+    if len(text) > MAX_CLIPBOARD:
+        raise web.HTTPRequestEntityTooLarge(text="texte trop long")
+    # Anti-doublon : ne pas réécrire un contenu identique (boucles de copie).
+    try:
+        current, _ = await asyncio.to_thread(clipboard_get)
+    except OSError:
+        current = None
+    if current is not None and clipboard_hash(current) == clipboard_hash(text):
+        return web.json_response({"ok": True, "hash": clipboard_hash(text), "unchanged": True})
+    try:
+        backend = await asyncio.to_thread(clipboard_set, text)
+    except OSError as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+    return web.json_response({"ok": True, "hash": clipboard_hash(text), "backend": backend})
+
+
+async def api_share(request):
+    """Reçoit un texte/lien partagé depuis Android."""
+    check(request)
+    data = await request.json()
+    text = str(data.get("text", ""))[:MAX_CLIPBOARD]
+    action = str(data.get("action", "clipboard"))
+    if action == "prepare":
+        return web.json_response({"ok": True, "dir": str(share_dir())})
+    if not text.strip():
+        raise web.HTTPBadRequest(text="contenu vide")
+    if action == "clipboard":
+        await asyncio.to_thread(clipboard_set, text)
+        return web.json_response({"ok": True, "action": action})
+    if action == "open":
+        if valid_http_url(text.strip()):
+            await asyncio.to_thread(webbrowser.open, text.strip())
+        else:
+            await asyncio.to_thread(clipboard_set, text)
+        return web.json_response({"ok": True, "action": action})
+    if action == "save":
+        dest = share_dir()
+        name = "partage-" + time.strftime("%Y%m%d-%H%M%S") + ".txt"
+        target = unique(dest / name)
+        target.write_text(text, encoding="utf-8")
+        return web.json_response({"ok": True, "action": action, "path": str(target)})
+    raise web.HTTPBadRequest(text="action inconnue")
+
+
+# ---------------- Opérations fichiers ----------------
+
+def sanitize_name(name):
+    name = str(name or "").strip()
+    if not name or name in (".", "..") or len(name) > 120:
+        return None
+    if "/" in name or "\\" in name or "\x00" in name:
+        return None
+    return name
+
+
+def is_protected_path(p):
+    """Chemins qu'on refuse de renommer/supprimer : racines, home, serveur."""
+    try:
+        p = pathlib.Path(p).expanduser().resolve()
+    except OSError:
+        return True
+    home = pathlib.Path.home().resolve()
+    if p == home or p == ROOT.resolve() or p.parent == p:
+        return True
+    if os.name == "nt" and len(p.parts) <= 1:
+        return True
+    if p.parent == ROOT.resolve() and p.name in (
+            "server.py", "index.html", "trusted.json", "apps.json", "requirements.txt"):
+        return True
+    return False
+
+
+async def api_file(request):
+    check(request)
+    data = await request.json()
+    action = str(data.get("action", ""))
+    p = pathlib.Path(str(data.get("path", ""))).expanduser()
+    if action == "mkdir":
+        name = sanitize_name(data.get("name"))
+        if not name or not p.is_dir():
+            raise web.HTTPBadRequest(text="dossier ou nom invalide")
+        target = p / name
+        if target.exists():
+            raise web.HTTPConflict(text="existe déjà")
+        target.mkdir()
+        return web.json_response({"ok": True, "path": str(target)})
+    if not p.exists():
+        raise web.HTTPNotFound()
+    if is_protected_path(p):
+        raise web.HTTPForbidden(text="chemin protégé")
+    if action == "rename":
+        name = sanitize_name(data.get("name"))
+        if not name:
+            raise web.HTTPBadRequest(text="nom invalide")
+        target = p.with_name(name)
+        if target.exists() and target != p:
+            raise web.HTTPConflict(text="existe déjà")
+        p.rename(target)
+        return web.json_response({"ok": True, "path": str(target)})
+    if action == "delete":
+        if data.get("confirm") is not True:
+            raise web.HTTPBadRequest(text="confirmation requise")
+        if p.is_dir():
+            await asyncio.to_thread(shutil.rmtree, p)
+        else:
+            p.unlink()
+        return web.json_response({"ok": True})
+    raise web.HTTPBadRequest(text="action inconnue")
+
+
+async def api_search(request):
+    check(request)
+    raw = request.query.get("path") or str(pathlib.Path.home())
+    query = (request.query.get("q") or "").strip().casefold()
+    if not query:
+        raise web.HTTPBadRequest(text="recherche vide")
+    root = pathlib.Path(raw).expanduser()
+    if not root.is_dir():
+        raise web.HTTPNotFound()
+
+    def search():
+        found, deadline = [], time.monotonic() + 5
+        stack = [(root, 0)]
+        while stack and len(found) < 100 and time.monotonic() < deadline:
+            current, depth = stack.pop()
+            try:
+                entries = list(os.scandir(current))
+            except OSError:
+                continue
+            for e in entries:
+                try:
+                    isd = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                if query in e.name.casefold():
+                    try:
+                        st = e.stat()
+                        found.append({"name": e.name, "path": str(pathlib.Path(e.path)),
+                                      "dir": isd, "size": 0 if isd else st.st_size,
+                                      "mtime": int(st.st_mtime)})
+                    except OSError:
+                        pass
+                    if len(found) >= 100:
+                        break
+                if isd and depth < 4 and not e.is_symlink():
+                    stack.append((pathlib.Path(e.path), depth + 1))
+        found.sort(key=lambda i: (not i["dir"], i["name"].casefold()))
+        return found
+
+    items = await asyncio.to_thread(search)
+    return web.json_response({"path": str(root), "items": items, "truncated": len(items) >= 100})
 
 
 STATIC = {
@@ -634,8 +1190,7 @@ DISCOVERY_REQUEST = b"WIFIMOUSE_DISCOVER_V1"
 
 
 def discovery_reply():
-    return json.dumps({"app": "WiFiMouse", "name": socket.gethostname(),
-                       "port": PORT, "version": 1}).encode()
+    return json.dumps(server_info()).encode()
 
 
 def discovery_loop():
@@ -661,11 +1216,10 @@ def discovery_loop():
 
 
 async def api_info(request):
-    return web.json_response({"app": "WiFiMouse", "name": socket.gethostname(),
-                              "port": PORT, "version": 1})
+    return web.json_response(server_info())
 
 
-app = web.Application(client_max_size=100 * 1024 * 1024)
+app = web.Application(client_max_size=2 * 1024 * 1024 * 1024)  # gros fichiers en streaming
 app.add_routes([
     web.get("/", index),
     web.get("/ws", ws_handler),
@@ -676,6 +1230,12 @@ app.add_routes([
     web.get("/api/dl", api_dl),
     web.post("/api/up", api_up),
     web.post("/api/open", api_open),
+    web.post("/api/pair", api_pair),
+    web.get("/api/clipboard", api_clipboard),
+    web.post("/api/clipboard", api_clipboard),
+    web.post("/api/share", api_share),
+    web.post("/api/file", api_file),
+    web.get("/api/search", api_search),
     *[web.get(path, static_handler(f, c)) for path, (f, c) in STATIC.items()],
 ])
 
