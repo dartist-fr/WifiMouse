@@ -327,7 +327,7 @@ KEYS = {
     "enter": Key.enter, "backspace": Key.backspace, "tab": Key.tab,
     "esc": Key.esc, "space": Key.space, "delete": Key.delete,
     "up": Key.up, "down": Key.down, "left": Key.left, "right": Key.right,
-    "home": Key.home, "end": Key.end, "pageup": Key.page_up,
+    "home": Key.home, "end": Key.end, "insert": Key.insert, "pageup": Key.page_up,
     "pagedown": Key.page_down, "win": Key.cmd, "ctrl": Key.ctrl,
     "alt": Key.alt, "shift": Key.shift,
     "volup": Key.media_volume_up, "voldown": Key.media_volume_down,

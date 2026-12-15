@@ -175,6 +175,27 @@
   .sset { padding:10px 18px; font-size:14px; color:#c9cde0; }
   .sset input { width:100%; accent-color:var(--on); margin-top:8px; }
 
+  .txtin, .txtarea { width:100%; background:#15171c; border:1px solid #2b2e36; color:#e8eaf0;
+    border-radius:12px; padding:11px 12px; font:inherit; font-size:15px; }
+  .txtarea { min-height:74px; resize:vertical; }
+  .trow { display:flex; gap:8px; margin:8px 0; flex-wrap:wrap; }
+  .tbtn { flex:1; min-height:44px; padding:10px; border-radius:12px; background:#1d1f30; color:#dfe2f5;
+    border:1px solid #343850; font-size:14px; }
+  .tbtn:active { background:#2c2f4d; }
+  .tbtn.danger { color:#ff9b9b; }
+  .sect { margin:16px 0 6px; color:#9da4bd; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+  .statusline { font-size:13px; color:var(--mut); min-height:18px; margin:6px 2px; }
+  .present-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .present-grid .kp { height:76px; font-size:17px; }
+  .present-grid .big { grid-column:span 2; height:92px; font-size:20px; }
+  #laser { height:150px; margin-top:10px; border-radius:16px; background:#160b12; border:1.5px solid #5b2438;
+    display:flex; align-items:center; justify-content:center; color:#ff8fab; touch-action:none; user-select:none; }
+  #toast { position:fixed; left:50%; bottom:70px; transform:translateX(-50%); background:#26293a; color:#fff;
+    padding:10px 16px; border-radius:999px; font-size:14px; display:none; z-index:40; max-width:92vw; text-align:center; }
+  #fprog { display:none; align-items:center; gap:8px; margin:6px 0; }
+  #fprog progress { flex:1; accent-color:var(--on); }
+  .sset label { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .sset input[type=checkbox] { width:22px; height:22px; accent-color:var(--on); }
   #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; border:0; padding:0; font-size:16px; }
 </style>
 </head>
@@ -214,6 +235,8 @@
   <symbol id="i-openwin" viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h4v-2H5V8h14v10h-4v2h4c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm-7 6l-4 4h3v6h2v-6h3l-4-4z"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
+  <symbol id="i-present" viewBox="0 0 24 24"><path d="M3 3h18v13H3zM12 18v3M7 21h10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 6.5l6 3-6 3z"/></symbol>
+  <symbol id="i-tools" viewBox="0 0 24 24"><path d="M21.7 18.3l-6.4-6.4a6 6 0 0 1-7.6-7.6l3.6 3.6-2.8 2.8-3.6-3.6a6 6 0 0 0 7.6 7.6l6.4 6.4a1.5 1.5 0 0 0 2.1 0l.7-.7a1.5 1.5 0 0 0 0-2.1z"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
 </svg>
 
@@ -256,12 +279,14 @@
             <option value="yt">Youtube</option>
             <option value="nf">Netflix</option>
             <option value="vlc">VLC</option>
+            <option value="gen">Générique (flèches/espace)</option>
           </select>
         </label>
         <div class="mround">
           <button id="m-close" aria-label="Fermer"><svg class="ic"><use href="#i-close"/></svg></button>
           <button id="m-full" aria-label="Plein écran"><svg class="ic"><use href="#i-full"/></svg></button>
           <button id="m-mute" aria-label="Muet"><svg class="ic"><use href="#i-mute"/></svg></button>
+          <button id="m-stop" aria-label="Arrêter" style="font-size:18px">■</button>
         </div>
       </div>
       <div class="dialwrap">
@@ -279,6 +304,7 @@
 
     <!-- Applis -->
     <div class="pn" id="p-apps">
+      <input class="txtin" id="apps-search" type="search" placeholder="Rechercher une application…" aria-label="Rechercher une application" style="margin-bottom:8px">
       <div class="app-tools">
         <button id="apps-scan">↻ Détecter</button>
         <button id="apps-edit">Gérer les applis</button>
@@ -309,9 +335,15 @@
         <button class="fb" id="f-up" aria-label="Dossier parent"><svg class="ic"><use href="#i-up"/></svg></button>
         <button class="fb" id="f-pc">PC</button>
         <div class="fp" id="fpath"></div>
+        <button class="fb" id="f-mkdir" aria-label="Nouveau dossier" style="font-size:18px">＋</button>
         <button class="fb" id="f-send" aria-label="Envoyer des fichiers"><svg class="ic"><use href="#i-upload"/></svg></button>
         <input type="file" id="f-in" multiple style="display:none">
       </div>
+      <div class="trow" style="margin:6px 0 0">
+        <input class="txtin" id="f-search" type="search" placeholder="Rechercher dans ce dossier…" aria-label="Rechercher un fichier" style="flex:1">
+        <button class="tbtn" id="f-search-go" style="flex:0 0 92px">Chercher</button>
+      </div>
+      <div id="fprog"><progress id="fprog-bar" max="100" value="0"></progress><span id="fprog-txt"></span><button class="fb" id="f-cancel">Annuler</button></div>
       <div id="fmsg"></div>
       <div id="flist"></div>
     </div>
@@ -330,6 +362,15 @@
         <button data-hot="ctrl+-" aria-label="Zoom −"><svg class="ic"><use href="#i-zout"/></svg></button>
         <button data-hot="ctrl+=" aria-label="Zoom +"><svg class="ic"><use href="#i-zin"/></svg></button>
         <button data-hot="ctrl+n" aria-label="Nouvelle fenêtre"><svg class="ic"><use href="#i-openwin"/></svg></button>
+      </div>
+      <div class="trow">
+        <input class="txtin" id="web-url" type="url" inputmode="url" placeholder="Adresse ou recherche (ex. youtube.com)" aria-label="Adresse web" style="flex:1">
+        <button class="tbtn" id="web-go" style="flex:0 0 84px">Ouvrir</button>
+      </div>
+      <div class="trow">
+        <button class="tbtn" data-hot="ctrl+shift+tab">Onglet précédent</button>
+        <button class="tbtn" data-hot="ctrl+tab">Onglet suivant</button>
+        <button class="tbtn" data-hot="ctrl+f">Chercher dans la page</button>
       </div>
       <div class="favs" id="favs"></div>
     </div>
@@ -357,6 +398,20 @@
         <button class="kp" data-hot="f11">F11</button>
         <button class="kp" data-hot="alt+tab">Alt+Tab</button>
         <button class="kp" data-hot="win">Win</button>
+        <button class="kp" data-hot="pageup">Page ↑</button>
+        <button class="kp" data-hot="pagedown">Page ↓</button>
+        <button class="kp" data-hot="insert">Insert</button>
+        <button class="kp" data-hot="win+e">Win+E</button>
+        <button class="kp" data-hot="win+l">Win+L</button>
+        <button class="kp" data-hot="win+d">Win+D</button>
+        <button class="kp" data-hot="alt+f4">Alt+F4</button>
+        <button class="kp" data-hot="ctrl+shift+esc">Ctrl+Maj+Échap</button>
+        <button class="kp" data-hot="ctrl+shift+n">Nouveau dossier</button>
+        <button class="kp" data-hot="f1">F1</button><button class="kp" data-hot="f2">F2</button>
+        <button class="kp" data-hot="f3">F3</button><button class="kp" data-hot="f4">F4</button>
+        <button class="kp" data-hot="f6">F6</button><button class="kp" data-hot="f7">F7</button>
+        <button class="kp" data-hot="f8">F8</button><button class="kp" data-hot="f9">F9</button>
+        <button class="kp" data-hot="f10">F10</button><button class="kp" data-hot="f12">F12</button>
       </div>
     </div>
 
@@ -369,10 +424,78 @@
         <button class="kp danger" data-power="shutdown">Éteindre</button>
       </div>
       <button class="kp" data-power="cancel" style="width:100%;margin-top:10px">Annuler l'arrêt programmé</button>
-      <div class="hint">Redémarrer / éteindre : délai de 10 secondes</div>
+      <div class="hint">Veille, redémarrage et arrêt demandent confirmation. Redémarrer / éteindre : délai de 10 secondes, annulable ci-dessus.</div>
+    </div>
+
+    <!-- Présentation -->
+    <div class="pn" id="p-present">
+      <div class="present-grid">
+        <button class="kp big" data-present="next" aria-label="Diapositive suivante">Suivante ▶</button>
+        <button class="kp big" data-present="prev" aria-label="Diapositive précédente">◀ Précédente</button>
+        <button class="kp" data-present="first">Première</button>
+        <button class="kp" data-present="last">Dernière</button>
+        <button class="kp" data-present="black">Écran noir</button>
+        <button class="kp" data-present="white">Écran blanc</button>
+        <button class="kp" data-present="start">Démarrer (F5)</button>
+        <button class="kp" data-present="stop">Arrêter (Échap)</button>
+      </div>
+      <div id="laser" role="application" aria-label="Pointeur laser : glisse le doigt pour pointer sur l'écran du PC">🔴 Pointeur laser — glisse ici</div>
+      <div class="hint">Écran noir/blanc : touches B/W, actives pendant le diaporama (PowerPoint, Google Slides).</div>
+    </div>
+
+    <!-- Outils : presse-papiers, dictée, envoi, mise à jour -->
+    <div class="pn" id="p-tools">
+      <div class="sect">Presse-papiers partagé (sur demande uniquement)</div>
+      <textarea class="txtarea" id="clip-text" placeholder="Texte à envoyer au PC, ou récupéré depuis le PC…" aria-label="Texte du presse-papiers"></textarea>
+      <div class="trow">
+        <button class="tbtn" id="clip-from-phone">📱 Presse-papiers du téléphone</button>
+        <button class="tbtn" id="clip-to-pc">Envoyer au PC</button>
+      </div>
+      <div class="trow">
+        <button class="tbtn" id="clip-from-pc">Récupérer depuis le PC</button>
+        <button class="tbtn" id="clip-copy-phone">Copier sur le téléphone</button>
+      </div>
+      <div class="statusline" id="clip-status">Rien n'est transmis sans ton appui explicite.</div>
+
+      <div class="sect">Dictée vocale vers le PC</div>
+      <div class="trow">
+        <select class="txtin" id="dict-lang" aria-label="Langue de dictée" style="flex:0 0 130px">
+          <option value="fr-FR">Français</option>
+          <option value="en-US">English</option>
+        </select>
+        <button class="tbtn" id="dict-start">🎙 Dicter</button>
+      </div>
+      <textarea class="txtarea" id="dict-text" placeholder="Le texte reconnu apparaîtra ici, corrige-le avant envoi…" aria-label="Texte dicté"></textarea>
+      <div class="trow">
+        <button class="tbtn" id="dict-send">Envoyer au PC</button>
+        <button class="tbtn" id="dict-cancel">Annuler</button>
+      </div>
+      <div class="statusline" id="dict-status"></div>
+
+      <div class="sect">Envoyer un texte ou un lien au PC</div>
+      <input class="txtin" id="share-text" type="text" placeholder="Texte ou https://…" aria-label="Texte ou lien à envoyer">
+      <div class="trow">
+        <button class="tbtn" data-share="clipboard">Presse-papiers PC</button>
+        <button class="tbtn" data-share="open">Ouvrir sur le PC</button>
+        <button class="tbtn" data-share="save">Enregistrer</button>
+      </div>
+      <div class="statusline" id="share-status"></div>
+
+      <div class="sect">Mise à jour du serveur PC</div>
+      <div class="statusline" id="upd-status">Version du serveur : inconnue</div>
+      <div class="trow">
+        <button class="tbtn" id="upd-check">Vérifier</button>
+        <button class="tbtn" id="upd-apply">Mettre à jour</button>
+        <button class="tbtn danger" id="upd-rollback">Version précédente</button>
+      </div>
+      <label class="statusline" style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" id="upd-auto" style="width:20px;height:20px;accent-color:var(--on)">
+        Vérifier automatiquement à la connexion
+      </label>
     </div>
   </div>
 </div>
+<div id="toast" role="status"></div>
 
 <!-- Bureau à distance plein écran -->
 <div class="overlay" id="scr">
@@ -397,7 +520,12 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const kbin = $('#kbin');
 const ico = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
 let curPath = null, parentPath = null;
-let ws, authed = false, features = {}, manual = false, retry = null;
+let ws, authed = false, features = {}, manual = false, retry = null, retryCount = 0, serverVersion = '';
+let toastTimer = null;
+function showToast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3200);
+}
 
 function send(o) { if (ws && ws.readyState === 1 && authed) ws.send(JSON.stringify(o)); }
 const hot = s => send({ t: 'hotkey', keys: s.toLowerCase().split('+').filter(Boolean) });
@@ -419,7 +547,10 @@ function connect() {
     if (typeof e.data !== 'string') { drawFrame(e.data); return; }
     const d = JSON.parse(e.data);
     if (d.t === 'ok') {
-      authed = true;
+      authed = true; retryCount = 0;
+      serverVersion = d.version || '';
+      const us = $('#upd-status'); if (us) us.textContent = 'Version du serveur : ' + (serverVersion || 'ancienne');
+      if (localStorage.getItem('wm_upd_auto') === '1' && window.checkUpdate) checkUpdate(false);
       features = d.features || {};
       if (d.brightness !== null && d.brightness !== undefined) localStorage.setItem('wm_brightness', d.brightness);
       if (d.token) localStorage.setItem('wm_token', d.token);
@@ -430,6 +561,9 @@ function connect() {
       $('#app').style.display = 'flex';
       $('#off').style.display = 'none';
       if ($('#scr').style.display === 'flex') scrCfg(true);
+    } else if (d.t === 'result') {
+      if (!d.ok) showToast('Refusé par le PC : ' + (d.error || 'erreur'));
+      else if (d.cmd === 'power') showToast('Commande envoyée au PC');
     } else if (d.t === 'bad') {
       // Ancien serveur qui exige encore un PIN : le mettre à jour sur le PC.
       localStorage.removeItem('wm_token');
@@ -442,11 +576,13 @@ function connect() {
     if (manual) return;
     if (was) $('#off').style.display = 'block';
     else if ($('#app').style.display !== 'flex') showLogin('Serveur injoignable, nouvel essai…');
-    retry = setTimeout(() => connect(), 2000);
+    const delay = Math.min(15000, 1000 * Math.pow(2, retryCount++)) + Math.random() * 500;
+    retry = setTimeout(() => connect(), delay);
   };
 }
 $('#go').onclick = () => { $('#err').textContent = ''; connect(); };
 function disconnect() { manual = true; authed = false; clearTimeout(retry); try { ws.close(); } catch {} showLogin('Déconnecté'); }
+window.addEventListener('online', () => { if (!authed && !manual) connect(); });
 connect();  // connexion automatique, sans PIN
 
 // ================= Feuilles du bas =================
@@ -464,6 +600,10 @@ function srow(label, fn) {
 
 let SENS = parseFloat(localStorage.getItem('wm_sens') || '1.6');
 let SSENS = parseFloat(localStorage.getItem('wm_ssens') || '1');
+let TAP_CLICK = localStorage.getItem('wm_tapclick') !== '0';
+let HAPTIC = localStorage.getItem('wm_haptic') !== '0';
+let INVERT_SCROLL = localStorage.getItem('wm_invscroll') === '1';
+const buzz = () => { if (HAPTIC && navigator.vibrate) navigator.vibrate(10); };
 
 $('#h-back').onclick = disconnect;
 $('#h-eye').onclick = () => openScr();
@@ -473,7 +613,7 @@ $('#h-copy').onclick = () => sheet(s => {
 });
 $('#h-more').onclick = () => sheet(s => {
   s.appendChild(srow('Réglages', settings));
-  s.appendChild(srow('Verrouiller le PC', () => send({ t: 'power', a: 'lock' })));
+  s.appendChild(srow('Verrouiller le PC', () => send({ t: 'power', a: 'lock', confirm: true })));
   s.appendChild(srow('Se déconnecter', disconnect));
 });
 function settings() {
@@ -490,6 +630,16 @@ function settings() {
       const current = parseInt(localStorage.getItem('wm_brightness') || '70', 10);
       mk('Luminosité de l’écran du PC', 'wm_brightness', 0, 100, 1, current, v => send({ t: 'brightness', value: v }));
     }
+    const mkCheck = (label, key, val, apply) => {
+      const d = document.createElement('div'); d.className = 'sset';
+      const lab = document.createElement('label'); lab.textContent = label;
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = val;
+      box.onchange = () => { localStorage.setItem(key, box.checked ? '1' : '0'); apply(box.checked); };
+      lab.appendChild(box); d.appendChild(lab); s.appendChild(d);
+    };
+    mkCheck('Toucher pour cliquer (trackpad)', 'wm_tapclick', TAP_CLICK, v => TAP_CLICK = v);
+    mkCheck('Vibration au clic', 'wm_haptic', HAPTIC, v => HAPTIC = v);
+    mkCheck('Inverser le défilement', 'wm_invscroll', INVERT_SCROLL, v => INVERT_SCROLL = v);
     s.appendChild(srow('Fermer', () => {}));
   });
 }
@@ -546,10 +696,13 @@ chips($('#favs'), 'wm_favs', [
 });
 
 // ================= Applis =================
+let lastApps = [];
 function renderApps(list) {
+  lastApps = list;
+  const q = ($('#apps-search').value || '').toLowerCase();
   const box = $('#apps');
   box.innerHTML = '';
-  list.forEach(a => {
+  list.filter(a => !q || (a.name || a).toLowerCase().includes(q)).forEach(a => {
     const name = a.name || a;
     const b = document.createElement('button');
     b.className = 'tile';
@@ -557,17 +710,17 @@ function renderApps(list) {
     let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
     i.style.setProperty('--h', h);
     i.textContent = a.icon || name.slice(0, 1).toUpperCase();
-    const sp = document.createElement('span'); sp.textContent = name;
+    const sp = document.createElement('span'); sp.textContent = (a.favorite ? '★ ' : '') + name;
     b.append(i, sp);
     b.onclick = () => send({ t: 'app', name });
     box.appendChild(b);
   });
 }
 
-async function appsRequest(method = 'GET', body = null) {
+async function appsRequest(method = 'GET', body = null, force = false) {
   const options = { method, headers: hdr() };
   if (body) { options.headers = { ...hdr(), 'Content-Type': 'application/json' }; options.body = JSON.stringify(body); }
-  const response = await fetch('/api/apps', options);
+  const response = await fetch('/api/apps' + (force ? '?force=1' : ''), options);
   if (!response.ok) throw new Error('HTTP ' + response.status);
   return response.json();
 }
@@ -601,7 +754,14 @@ function renderAppsManager(data) {
       try { await appsRequest('POST', { action: 'remove', name: app.name }); await loadAppsCatalog(); }
       catch { $('#apps-status').textContent = 'Impossible de retirer cette application.'; }
     };
-    row.append(remove); selected.append(row);
+    const star = document.createElement('button');
+    star.textContent = app.favorite ? '★' : '☆';
+    star.setAttribute('aria-label', 'Favori');
+    star.onclick = async () => {
+      try { await appsRequest('POST', { action: 'toggle_favorite', name: app.name }); await loadAppsCatalog(); }
+      catch { $('#apps-status').textContent = 'Impossible de changer le favori.'; }
+    };
+    row.append(star, remove); selected.append(row);
   });
   (data.available || []).filter(app => !selectedIds.has(app.id)).forEach(app => {
     available.append(appRow(app, async () => {
@@ -613,16 +773,17 @@ function renderAppsManager(data) {
   if (!available.children.length) available.textContent = 'Aucune nouvelle application détectée.';
   renderApps(data.apps || []);
 }
-async function loadAppsCatalog() {
+async function loadAppsCatalog(force = false) {
   try {
-    const data = await appsRequest();
+    const data = await appsRequest('GET', null, force);
     renderAppsManager(data);
     $('#apps-status').textContent = (data.available || []).length + ' application(s) détectée(s) sur le PC.';
   } catch {
     $('#apps-status').textContent = 'Détection indisponible. Vérifie que le serveur WiFiMouse est à jour.';
   }
 }
-$('#apps-scan').onclick = () => { $('#apps-status').textContent = 'Recherche des applications…'; loadAppsCatalog(); };
+$('#apps-scan').onclick = () => { $('#apps-status').textContent = 'Recherche des applications…'; loadAppsCatalog(true); };
+$('#apps-search').addEventListener('input', () => renderApps(lastApps));
 $('#apps-edit').onclick = () => {
   const manager = $('#apps-manager');
   manager.hidden = !manager.hidden;
@@ -632,13 +793,16 @@ $('#apps-edit').onclick = () => {
 };
 
 // ================= Onglets du bas =================
-const TABS = [['kb', 'kbgrid'], ['media', 'clapper'], ['apps', 'android'], ['rd', 'rdesk'],
-              ['files', 'folder'], ['web', 'planet'], ['keys', 'keyboard'], ['power', 'power']];
+const TABS = [['kb', 'kbgrid'], ['media', 'clapper'], ['apps', 'android'], ['present', 'present'],
+              ['rd', 'rdesk'], ['files', 'folder'], ['web', 'planet'], ['keys', 'keyboard'],
+              ['tools', 'tools'], ['power', 'power']];
+const TAB_LABELS = { kb:'Clavier', media:'Média', apps:'Applications', present:'Présentation', rd:'Bureau à distance',
+  files:'Fichiers', web:'Navigateur', keys:'Touches', tools:'Outils', power:'Alimentation' };
 let cur = 'media', open = false;
 const tabsBox = $('#tabs');
 TABS.forEach(([id, icon]) => {
   const b = document.createElement('button');
-  b.className = 'tab'; b.dataset.t = id; b.innerHTML = ico(icon);
+  b.className = 'tab'; b.dataset.t = id; b.innerHTML = ico(icon); b.setAttribute('aria-label', TAB_LABELS[id] || id);
   b.onclick = () => selectTab(id);
   tabsBox.appendChild(b);
 });
@@ -691,7 +855,7 @@ const pad = $('#pad');
 let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
 let pendingTap = null, lastTapAt = 0, lastTapPos = null, dragActive = false;
 let padTouchStart = null;
-const TAP_DELAY = 400, DOUBLE_TAP_DISTANCE = 80;
+const TAP_DELAY = 280, DOUBLE_TAP_DISTANCE = 80;
 const center = t => {
   let x = 0, y = 0;
   for (const p of t) { x += p.clientX; y += p.clientY; }
@@ -719,7 +883,7 @@ pad.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
     const p = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     moved = false; tStart = Date.now(); total = 0; maxF = 1;
-    const secondTap = lastTapAt > 0 && (tStart - lastTapAt <= TAP_DELAY) &&
+    const secondTap = TAP_CLICK && lastTapAt > 0 && (tStart - lastTapAt <= TAP_DELAY) &&
       lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
     if (secondTap) {
       cancelPendingTap();
@@ -743,7 +907,7 @@ pad.addEventListener('touchmove', e => {
     const accel = 1 + Math.min(Math.hypot(dx, dy) / 25, 1.5);
     accX += dx * SENS * accel; accY += dy * SENS * accel;
   } else {
-    accS += dy * SSENS / 12;
+    accS += (INVERT_SCROLL ? -dy : dy) * SSENS / 12;
   }
   schedule();
 }, { passive: false });
@@ -752,19 +916,19 @@ function finishPadTouch(e) {
   if (e.touches.length !== 0) { last = center(e.touches); return; }
   if (maxF === 1 && dragActive) {
     releasePadDrag();
-  } else if (maxF === 1 && !moved && Date.now() - tStart < 250) {
+  } else if (TAP_CLICK && maxF === 1 && !moved && Date.now() - tStart < 250) {
     const endedAt = Date.now();
     const endPos = padTouchStart || { x: 0, y: 0 };
     lastTapAt = endedAt; lastTapPos = endPos;
     cancelPendingTap();
     pendingTap = setTimeout(() => {
-      send({ t: 'click', b: 'left' });
+      send({ t: 'click', b: 'left' }); buzz();
       pendingTap = null; lastTapAt = 0; lastTapPos = null;
     }, TAP_DELAY);
   } else if (maxF === 2 && !moved && Date.now() - tStart < 250) {
     cancelPendingTap();
     lastTapAt = 0; lastTapPos = null;
-    send({ t: 'click', b: 'right' });
+    send({ t: 'click', b: 'right' }); buzz();
   } else if (moved) {
     lastTapAt = 0; lastTapPos = null;
   }
@@ -796,7 +960,7 @@ middleButton.addEventListener('pointermove', e => {
   const delta = e.clientY - middleLastY;
   middleLastY = e.clientY;
   if (Math.abs(delta) > 0) middleMoved = true;
-  middleRemainder += delta * SSENS / 22;
+  middleRemainder += (INVERT_SCROLL ? -delta : delta) * SSENS / 22;
   const ticks = Math.trunc(middleRemainder);
   if (ticks) { send({ t: 'scroll', dy: ticks }); middleRemainder -= ticks; }
 });
@@ -808,18 +972,21 @@ const finishMiddle = e => {
 middleButton.addEventListener('pointerup', finishMiddle);
 middleButton.addEventListener('pointercancel', finishMiddle);
 document.querySelectorAll('[data-hot]').forEach(b => b.onclick = () => hot(b.dataset.hot));
+const POWER_LABELS = { sleep:'Mettre le PC en veille ?', restart:'Redémarrer le PC dans 10 s ?',
+  shutdown:'Éteindre le PC dans 10 s ?' };
 document.querySelectorAll('[data-power]').forEach(b => b.onclick = () => {
   const a = b.dataset.power;
-  if ((a === 'restart' || a === 'shutdown') && !confirm(a === 'restart' ? 'Redémarrer le PC dans 10 s ?' : 'Éteindre le PC dans 10 s ?')) return;
-  send({ t: 'power', a });
+  if (POWER_LABELS[a] && !confirm(POWER_LABELS[a])) return;
+  send({ t: 'power', a, confirm: true });
 });
 
 // ================= Télécommande média =================
 const MODES = {
-  sys: { play: 'play', prev: 'prev', next: 'next', mute: 'mute', full: 'f11', close: 'esc', b5: null, f5: null },
-  yt:  { play: 'k', prev: 'shift+p', next: 'shift+n', mute: 'm', full: 'f', close: 'ctrl+w', b5: 'left', f5: 'right' },
-  nf:  { play: 'space', prev: 'left', next: 'right', mute: 'm', full: 'f', close: 'ctrl+w', b5: null, f5: null },
-  vlc: { play: 'space', prev: 'p', next: 'n', mute: 'm', full: 'f', close: 'esc', b5: 'shift+left', f5: 'shift+right' },
+  sys: { play: 'play', prev: 'prev', next: 'next', mute: 'mute', full: 'f11', close: 'esc', b5: null, f5: null, stop: 'play' },
+  yt:  { play: 'k', prev: 'shift+p', next: 'shift+n', mute: 'm', full: 'f', close: 'ctrl+w', b5: 'left', f5: 'right', stop: 'k' },
+  nf:  { play: 'space', prev: 'left', next: 'right', mute: 'm', full: 'f', close: 'ctrl+w', b5: null, f5: null, stop: 'space' },
+  vlc: { play: 'space', prev: 'p', next: 'n', mute: 'm', full: 'f', close: 'esc', b5: 'shift+left', f5: 'shift+right', stop: 's' },
+  gen: { play: 'space', prev: 'left', next: 'right', mute: 'm', full: 'f11', close: 'esc', b5: 'left', f5: 'right', stop: 'esc' },
 };
 let mode = localStorage.getItem('wm_mode') || 'yt';
 function applyMode() {
@@ -840,6 +1007,7 @@ act('#m-f5', () => hot(MODES[mode].f5));
 act('#m-mute', () => hot(MODES[mode].mute));
 act('#m-full', () => hot(MODES[mode].full));
 act('#m-close', () => hot(MODES[mode].close));
+act('#m-stop', () => hot(MODES[mode].stop));
 function holdRepeat(sel, direction) {
   const b = $(sel); let t1 = null, t2 = null, activePointer = null;
   const stop = e => {
@@ -864,7 +1032,7 @@ holdRepeat('#m-vup', 1);
 holdRepeat('#m-vdn', -1);
 
 // ================= Bureau à distance =================
-const QUAL = [['Bas', 0.35, 45], ['Moyen', 0.5, 55], ['Haut', 0.8, 72]];
+const QUAL = [['Bas', 0.35, 45, 8], ['Moyen', 0.5, 55, 12], ['Haut', 0.8, 72, 20]];
 let qi = Number(localStorage.getItem('wm_q') ?? 1);
 const cv = $('#scr-cv'), cx = cv.getContext('2d');
 let drawing = false;
@@ -875,9 +1043,9 @@ markOrient();
 $('#rd-go').onclick = () => openScr();
 
 function scrCfg(on) {
-  const [name, s, q] = QUAL[qi];
+  const [name, s, q, fps] = QUAL[qi];
   $('#scr-q').textContent = 'Qualité : ' + name;
-  send({ t: 'screen', on, s, q });
+  send({ t: 'screen', on, s, q, fps });
 }
 async function openScr() {
   if (!features.screen) { alert('Bureau à distance indisponible.\nSur le PC : pip install mss pillow, puis relance server.py'); return; }
@@ -948,7 +1116,7 @@ box.addEventListener('touchmove', e => {
     absMove(frac(t));
   } else {
     const y = center(e.touches).y;
-    sScroll += (y - sLY) * SSENS / 12; sLY = y; sTotal += 9; sMoved = true;
+    sScroll += (INVERT_SCROLL ? -(y - sLY) : (y - sLY)) * SSENS / 12; sLY = y; sTotal += 9; sMoved = true;
     const s = Math.trunc(sScroll);
     if (s) { send({ t: 'scroll', dy: s }); sScroll -= s; }
   }
@@ -971,6 +1139,72 @@ const fmt = n => n < 1024 ? n + ' o' : n < 1048576 ? (n / 1024).toFixed(0) + ' K
 $('#f-up').onclick = () => { if (parentPath !== null) ls(parentPath); };
 $('#f-pc').onclick = () => ls('');
 
+function renderFileItems(items) {
+  const list = $('#flist');
+  list.innerHTML = '';
+  items.forEach(it => {
+    const row = document.createElement('div');
+    row.className = 'frow';
+    const nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = (it.dir ? '📁 ' : '📄 ') + it.name;
+    row.appendChild(nm);
+    const meta = document.createElement('div');
+    meta.className = 'sz';
+    const date = it.mtime ? new Date(it.mtime * 1000).toLocaleDateString('fr-FR') : '';
+    meta.textContent = (it.dir ? '' : fmt(it.size) + ' ') + date;
+    row.appendChild(meta);
+    if (it.dir) {
+      nm.onclick = () => ls(it.path);
+      nm.style.cursor = 'pointer';
+    } else {
+      const dl = document.createElement('button');
+      dl.className = 'fb'; dl.innerHTML = ico('download'); dl.setAttribute('aria-label', 'Télécharger');
+      dl.onclick = async () => {
+        try {
+          const r = await fetch('/api/dl?path=' + encodeURIComponent(it.path), { headers: hdr() });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const blob = await r.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = it.name;
+          document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+        } catch { $('#fmsg').textContent = 'Téléchargement impossible'; }
+      };
+      const op = document.createElement('button');
+      op.className = 'fb'; op.innerHTML = ico('rdesk'); op.setAttribute('aria-label', 'Ouvrir sur le PC');
+      op.onclick = async () => {
+        await fetch('/api/open', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: it.path }) });
+        $('#fmsg').textContent = 'Ouvert sur le PC : ' + it.name;
+      };
+      row.append(dl, op);
+    }
+    const ren = document.createElement('button');
+    ren.className = 'fb'; ren.textContent = '✎'; ren.setAttribute('aria-label', 'Renommer');
+    ren.onclick = async () => {
+      const name = prompt('Nouveau nom :', it.name);
+      if (!name || name === it.name) return;
+      const r = await fetch('/api/file', { method: 'POST',
+        headers: { ...hdr(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rename', path: it.path, name }) });
+      $('#fmsg').textContent = r.ok ? 'Renommé en ' + name : 'Renommage refusé (' + r.status + ')';
+      if (r.ok) ls(curPath);
+    };
+    const del = document.createElement('button');
+    del.className = 'fb'; del.textContent = '🗑'; del.setAttribute('aria-label', 'Supprimer');
+    del.onclick = async () => {
+      if (!confirm('Supprimer définitivement « ' + it.name + ' » sur le PC ?')) return;
+      const r = await fetch('/api/file', { method: 'POST',
+        headers: { ...hdr(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', path: it.path, confirm: true }) });
+      $('#fmsg').textContent = r.ok ? 'Supprimé : ' + it.name : 'Suppression refusée (' + r.status + ')';
+      if (r.ok) ls(curPath);
+    };
+    row.append(ren, del);
+    list.appendChild(row);
+  });
+}
+
 async function ls(p) {
   $('#fmsg').textContent = 'Chargement…';
   const url = '/api/ls' + (p === undefined ? '' : '?path=' + encodeURIComponent(p));
@@ -981,66 +1215,256 @@ async function ls(p) {
     curPath = d.path; parentPath = d.parent;
     $('#fpath').textContent = d.path || 'Ce PC';
     $('#fmsg').textContent = d.items.length ? '' : 'Dossier vide';
-    const list = $('#flist');
-    list.innerHTML = '';
-    d.items.forEach(it => {
-      const row = document.createElement('div');
-      row.className = 'frow';
-      const nm = document.createElement('div');
-      nm.className = 'nm';
-      nm.textContent = (it.dir ? '📁 ' : '📄 ') + it.name;
-      row.appendChild(nm);
-      if (it.dir) {
-        row.onclick = () => ls(it.path);
-      } else {
-        const sz = document.createElement('div');
-        sz.className = 'sz'; sz.textContent = fmt(it.size);
-        const dl = document.createElement('button');
-        dl.className = 'fb'; dl.innerHTML = ico('download');
-        dl.onclick = async () => {
-          try {
-            const r = await fetch('/api/dl?path=' + encodeURIComponent(it.path), { headers: hdr() });
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            const blob = await r.blob();
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = it.name;
-            document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-          } catch { $('#fmsg').textContent = 'Téléchargement impossible'; }
-        };
-        const op = document.createElement('button');
-        op.className = 'fb'; op.innerHTML = ico('rdesk');
-        op.onclick = async () => {
-          await fetch('/api/open', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path: it.path }) });
-          $('#fmsg').textContent = 'Ouvert sur le PC : ' + it.name;
-        };
-        row.append(sz, dl, op);
-      }
-      list.appendChild(row);
-    });
+    renderFileItems(d.items);
   } catch (err) {
     $('#fmsg').textContent = 'Erreur réseau';
   }
 }
+
+async function fileSearch() {
+  const q = $('#f-search').value.trim();
+  if (!q) { ls(curPath); return; }
+  $('#fmsg').textContent = 'Recherche…';
+  try {
+    const r = await fetch('/api/search?path=' + encodeURIComponent(curPath || '') +
+      '&q=' + encodeURIComponent(q), { headers: hdr() });
+    if (!r.ok) { $('#fmsg').textContent = 'Recherche impossible (' + r.status + ')'; return; }
+    const d = await r.json();
+    $('#fmsg').textContent = d.items.length + ' résultat(s)' + (d.truncated ? ' (limite atteinte)' : '');
+    renderFileItems(d.items);
+  } catch { $('#fmsg').textContent = 'Erreur réseau'; }
+}
+$('#f-search-go').onclick = fileSearch;
+$('#f-search').addEventListener('keydown', e => { if (e.key === 'Enter') fileSearch(); });
+$('#f-mkdir').onclick = async () => {
+  if (!curPath) { $('#fmsg').textContent = 'Ouvre d’abord un dossier'; return; }
+  const name = prompt('Nom du nouveau dossier :');
+  if (!name) return;
+  const r = await fetch('/api/file', { method: 'POST',
+    headers: { ...hdr(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'mkdir', path: curPath, name }) });
+  $('#fmsg').textContent = r.ok ? 'Dossier créé : ' + name : 'Création refusée (' + r.status + ')';
+  if (r.ok) ls(curPath);
+};
+
 $('#f-send').onclick = () => {
   if (!curPath) { $('#fmsg').textContent = 'Ouvre d’abord un dossier pour y envoyer des fichiers'; return; }
   $('#f-in').click();
 };
-$('#f-in').onchange = async e => {
+let uploadXhr = null;
+$('#f-cancel').onclick = () => { if (uploadXhr) uploadXhr.abort(); };
+$('#f-in').onchange = e => {
   const files = [...e.target.files];
-  for (let i = 0; i < files.length; i++) {
-    $('#fmsg').textContent = `Envoi ${i + 1}/${files.length} : ${files[i].name}…`;
-    const fd = new FormData();
-    fd.append('file', files[i]);
-    try {
-      const r = await fetch('/api/up?path=' + encodeURIComponent(curPath), { method: 'POST', headers: hdr(), body: fd });
-      if (!r.ok) { $('#fmsg').textContent = 'Échec de l’envoi (' + r.status + ')'; e.target.value = ''; return; }
-    } catch { $('#fmsg').textContent = 'Échec de l’envoi'; e.target.value = ''; return; }
-  }
   e.target.value = '';
-  await ls(curPath);
-  $('#fmsg').textContent = files.length + ' fichier(s) envoyé(s)';
+  if (!files.length) return;
+  let index = 0;
+  const sendNext = () => {
+    if (index >= files.length) {
+      $('#fprog').style.display = 'none';
+      ls(curPath).then(() => $('#fmsg').textContent = files.length + ' fichier(s) envoyé(s)');
+      return;
+    }
+    const file = files[index];
+    const fd = new FormData();
+    fd.append('file', file);
+    uploadXhr = new XMLHttpRequest();
+    uploadXhr.open('POST', '/api/up?path=' + encodeURIComponent(curPath));
+    uploadXhr.setRequestHeader('X-Token', tok());
+    $('#fprog').style.display = 'flex';
+    uploadXhr.upload.onprogress = ev => {
+      if (ev.lengthComputable) {
+        const pct = Math.round(ev.loaded * 100 / ev.total);
+        $('#fprog-bar').value = pct;
+        $('#fprog-txt').textContent = `${index + 1}/${files.length} ${file.name} ${pct} %`;
+      }
+    };
+    uploadXhr.onload = () => {
+      if (uploadXhr.status >= 200 && uploadXhr.status < 300) { index++; sendNext(); }
+      else { $('#fprog').style.display = 'none'; $('#fmsg').textContent = 'Échec de l’envoi (' + uploadXhr.status + ')'; }
+    };
+    uploadXhr.onerror = () => { $('#fprog').style.display = 'none'; $('#fmsg').textContent = 'Échec de l’envoi'; };
+    uploadXhr.onabort = () => { $('#fprog').style.display = 'none'; $('#fmsg').textContent = 'Envoi annulé'; };
+    uploadXhr.send(fd);
+  };
+  sendNext();
 };
+
+// ================= Présentation =================
+document.querySelectorAll('[data-present]').forEach(b =>
+  b.onclick = () => { send({ t: 'present', a: b.dataset.present }); buzz(); });
+const laserPad = $('#laser');
+let laserRaf = 0, laserPos = null;
+function laserSend(e) {
+  const r = laserPad.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  laserPos = { x: Math.min(1, Math.max(0, (t.clientX - r.left) / r.width)),
+               y: Math.min(1, Math.max(0, (t.clientY - r.top) / r.height)) };
+  if (!laserRaf) laserRaf = requestAnimationFrame(() => {
+    laserRaf = 0;
+    if (laserPos) send({ t: 'present', a: 'laser', x: laserPos.x, y: laserPos.y });
+  });
+}
+laserPad.addEventListener('touchstart', e => { e.preventDefault(); laserSend(e); }, { passive: false });
+laserPad.addEventListener('touchmove', e => { e.preventDefault(); laserSend(e); }, { passive: false });
+
+// ================= Presse-papiers (explicite, anti-boucle par empreinte) =================
+const nativeBridge = () => window.WiFiMouseNative || null;
+let lastClipHash = '';
+async function clipHash(text) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch { return 'len:' + text.length; }
+}
+$('#clip-from-phone').onclick = async () => {
+  const bridge = nativeBridge();
+  try {
+    let text = '';
+    if (bridge && bridge.getClipboardText) text = bridge.getClipboardText() || '';
+    else if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText();
+    else { $('#clip-status').textContent = 'Colle ton texte dans la zone ci-dessus, puis « Envoyer au PC ».'; $('#clip-text').focus(); return; }
+    $('#clip-text').value = text;
+    $('#clip-status').textContent = text ? 'Texte du téléphone prêt à envoyer.' : 'Presse-papiers du téléphone vide.';
+  } catch { $('#clip-status').textContent = 'Lecture refusée par le navigateur : colle le texte manuellement.'; }
+};
+$('#clip-to-pc').onclick = async () => {
+  const text = $('#clip-text').value;
+  if (!text) { $('#clip-status').textContent = 'Rien à envoyer.'; return; }
+  const hash = await clipHash(text);
+  if (hash === lastClipHash) { $('#clip-status').textContent = 'Déjà synchronisé (aucun doublon envoyé).'; return; }
+  try {
+    const r = await fetch('/api/clipboard', { method: 'POST',
+      headers: { ...hdr(), 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    lastClipHash = d.hash || hash;
+    $('#clip-status').textContent = d.unchanged ? 'Déjà présent sur le PC.' : '✓ Envoyé dans le presse-papiers du PC (Ctrl+V pour coller).';
+  } catch { $('#clip-status').textContent = 'Échec de l’envoi vers le PC.'; }
+};
+$('#clip-from-pc').onclick = async () => {
+  try {
+    const r = await fetch('/api/clipboard', { headers: hdr() });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    $('#clip-text').value = d.text || '';
+    lastClipHash = d.hash || '';
+    $('#clip-status').textContent = d.text ? 'Texte récupéré depuis le PC.' : 'Presse-papiers du PC vide.';
+  } catch { $('#clip-status').textContent = 'Récupération impossible.'; }
+};
+$('#clip-copy-phone').onclick = async () => {
+  const text = $('#clip-text').value;
+  if (!text) { $('#clip-status').textContent = 'Rien à copier.'; return; }
+  const bridge = nativeBridge();
+  try {
+    if (bridge && bridge.setClipboardText) bridge.setClipboardText(text);
+    else await navigator.clipboard.writeText(text);
+    lastClipHash = await clipHash(text);
+    $('#clip-status').textContent = '✓ Copié sur le téléphone.';
+  } catch { $('#clip-status').textContent = 'Copie refusée : sélectionne le texte et copie-le manuellement.'; }
+};
+
+// ================= Dictée vocale =================
+window.onDictationResult = text => {
+  const box = $('#dict-text');
+  box.value = (box.value ? box.value.replace(/\s+$/, '') + ' ' : '') + text;
+  $('#dict-status').textContent = 'Texte reconnu : corrige-le si besoin, puis « Envoyer au PC ».';
+};
+window.onDictationError = msg => { $('#dict-status').textContent = 'Dictée : ' + msg; };
+$('#dict-start').onclick = () => {
+  const lang = $('#dict-lang').value;
+  const bridge = nativeBridge();
+  if (bridge && bridge.startDictation) {
+    $('#dict-status').textContent = 'Écoute… parle maintenant.';
+    bridge.startDictation(lang);
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#dict-status').textContent = 'Reconnaissance vocale indisponible ici : utilise l’appli Android WiFiMouse.'; return; }
+  const rec = new SR();
+  rec.lang = lang; rec.interimResults = false;
+  rec.onresult = e => window.onDictationResult(e.results[0][0].transcript);
+  rec.onerror = e => window.onDictationError(e.error || 'erreur');
+  $('#dict-status').textContent = 'Écoute… parle maintenant.';
+  rec.start();
+};
+$('#dict-send').onclick = () => {
+  const text = $('#dict-text').value.trim();
+  if (!text) { $('#dict-status').textContent = 'Rien à envoyer.'; return; }
+  send({ t: 'text', s: text });
+  $('#dict-status').textContent = '✓ Texte envoyé dans le champ actif du PC.';
+  $('#dict-text').value = '';
+};
+$('#dict-cancel').onclick = () => { $('#dict-text').value = ''; $('#dict-status').textContent = 'Dictée annulée.'; };
+
+// ================= Envoi texte / lien =================
+document.querySelectorAll('[data-share]').forEach(b => b.onclick = async () => {
+  const text = $('#share-text').value.trim();
+  if (!text) { $('#share-status').textContent = 'Saisis un texte ou un lien.'; return; }
+  try {
+    const r = await fetch('/api/share', { method: 'POST',
+      headers: { ...hdr(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, action: b.dataset.share }) });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    $('#share-status').textContent = '✓ Envoyé au PC' + (d.path ? ' : ' + d.path : '');
+  } catch { $('#share-status').textContent = 'Échec de l’envoi.'; }
+});
+
+// ================= Navigateur : barre d'adresse =================
+function openWebInput() {
+  let v = $('#web-url').value.trim();
+  if (!v) return;
+  if (!/^https?:\/\//i.test(v)) {
+    v = (v.includes('.') && !v.includes(' '))
+      ? 'https://' + v
+      : 'https://www.google.com/search?q=' + encodeURIComponent(v);
+  }
+  send({ t: 'url', u: v });
+  showToast('Ouverture sur le PC…');
+}
+$('#web-go').onclick = openWebInput;
+$('#web-url').addEventListener('keydown', e => { if (e.key === 'Enter') openWebInput(); });
+
+// ================= Mise à jour serveur =================
+window.checkUpdate = async function(manualCheck = true) {
+  $('#upd-status').textContent = 'Vérification sur GitHub…';
+  try {
+    const r = await fetch('/api/update/check', { headers: hdr() });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    $('#upd-status').textContent = d.available
+      ? `Nouvelle version ${d.latest} disponible (actuelle : ${d.current}).`
+      : (d.message || `Serveur à jour (${d.current}).`);
+    if (d.available && manualCheck) showToast('Mise à jour ' + d.latest + ' disponible');
+    return d;
+  } catch {
+    $('#upd-status').textContent = 'Vérification impossible (GitHub injoignable ?).';
+    return null;
+  }
+};
+$('#upd-check').onclick = () => checkUpdate(true);
+$('#upd-apply').onclick = async () => {
+  if (!confirm('Télécharger et installer la mise à jour du serveur ?\nLa configuration et les applis sont conservées, le serveur redémarrera.')) return;
+  $('#upd-status').textContent = 'Téléchargement et installation…';
+  try {
+    const r = await fetch('/api/update/apply', { method: 'POST',
+      headers: { ...hdr(), 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+    const d = await r.json().catch(() => ({}));
+    $('#upd-status').textContent = d.message || (r.ok ? 'Mise à jour installée.' : 'Échec (' + r.status + ')');
+  } catch { $('#upd-status').textContent = 'Connexion coupée : le serveur redémarre peut-être déjà.'; }
+};
+$('#upd-rollback').onclick = async () => {
+  if (!confirm('Revenir à la version précédente du serveur (dernière sauvegarde) ?')) return;
+  try {
+    const r = await fetch('/api/update/rollback', { method: 'POST',
+      headers: { ...hdr(), 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+    const d = await r.json().catch(() => ({}));
+    $('#upd-status').textContent = d.message || (r.ok ? 'Version précédente restaurée.' : 'Aucune sauvegarde (' + r.status + ')');
+  } catch { $('#upd-status').textContent = 'Connexion coupée : le serveur redémarre peut-être déjà.'; }
+};
+const updAuto = $('#upd-auto');
+updAuto.checked = localStorage.getItem('wm_upd_auto') === '1';
+updAuto.onchange = () => localStorage.setItem('wm_upd_auto', updAuto.checked ? '1' : '0');
 </script>
 </body>
 </html>
