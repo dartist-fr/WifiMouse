@@ -1,4 +1,4 @@
-trusted.json
+server/trusted.json
 __pycache__/
 *.py[cod]
 .venv/
@@ -6,7 +6,7 @@ venv/
 .env
 
 # Journaux locaux du serveur
-logs/
+server/logs/
 
 # Android
 android/.gradle/
@@ -19,3 +19,4 @@ android/app/src/main/res/mipmap-xxxhdpi/*.png
 # Mise à jour serveur
 backup/
 .update-tmp-*/
+server/backup/
