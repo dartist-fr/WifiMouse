@@ -17,8 +17,8 @@ mkdir -p "$WORK/res" "$WORK/gen" "$WORK/classes" "$OUT"
 
 # Icône : copiée depuis la racine du repo (même logo que la PWA)
 mkdir -p app/src/main/res/mipmap-xxxhdpi
-cp ../icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-cp ../icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+cp ../web/icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+cp ../web/icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
 "$BT/aapt2" compile --dir app/src/main/res -o "$WORK/res.zip"
 # aapt2 seul exige l'attribut package (Gradle l'injecte via namespace)
 sed 's|<manifest |<manifest package="fr.dartist.wifimouse" android:versionCode="5" android:versionName="0.4.0" |' \

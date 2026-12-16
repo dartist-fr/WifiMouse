@@ -27,12 +27,12 @@ android {
 
 // Icône copiée depuis la racine du repo (même logo que la PWA)
 tasks.register('copyLauncherIcon', Copy) {
-    from rootProject.file('../icon-512.png')
+    from rootProject.file('../web/icon-512.png')
     into layout.projectDirectory.dir('src/main/res/mipmap-xxxhdpi')
     rename { 'ic_launcher.png' }
 }
 tasks.register('copyLauncherIconRound', Copy) {
-    from rootProject.file('../icon-512.png')
+    from rootProject.file('../web/icon-512.png')
     into layout.projectDirectory.dir('src/main/res/mipmap-xxxhdpi')
     rename { 'ic_launcher_round.png' }
 }

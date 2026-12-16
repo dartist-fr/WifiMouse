@@ -6,17 +6,17 @@ Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackp
 
 1. Installe Python 3.10 ou plus récent sur le PC.
 2. Télécharge ou clone ce dépôt sur le PC.
-3. Lance une première fois `start.bat` : il installe les dépendances et démarre le serveur dans une fenêtre.
-4. Pour le démarrage discret, crée un raccourci vers `start_hidden.vbs` dans le dossier Démarrage de Windows (Win + R, puis `shell:startup`). Le serveur se lancera ensuite sans fenêtre à chaque ouverture de session.
+3. Lance une première fois `server/start.bat` : il installe les dépendances et démarre le serveur dans une fenêtre.
+4. Pour le démarrage discret, crée un raccourci vers `server/start_hidden.vbs` dans le dossier Démarrage de Windows (Win + R, puis `shell:startup`). Le serveur se lancera ensuite sans fenêtre à chaque ouverture de session.
 5. Sur le téléphone connecté au même Wi-Fi, ouvre l'appli WiFiMouse (dossier `android/`) : elle cherche les PC du réseau qui font tourner le serveur et les affiche dans **Appareils disponibles**. Touche ton PC pour le contrôler. Aucune adresse IP à saisir, aucun PIN : si l'adresse du PC change, l'appli le retrouve toute seule à la prochaine ouverture. Le bouton retour du téléphone ramène à la liste des appareils.
 
-Chaque téléphone connecté reçoit un jeton mémorisé localement dans `trusted.json` (utilisé par les API fichiers). Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
+Chaque téléphone connecté reçoit un jeton mémorisé localement dans `server/trusted.json` (utilisé par les API fichiers). Ce fichier contient des jetons privés : ne le partage pas et ne l'ajoute jamais au dépôt.
 
 ## Démarrage en arrière-plan
 
-Le raccourci du dossier Démarrage doit pointer vers `start_hidden.vbs`, et non vers `start.bat`. Pour le remplacer : ouvre `shell:startup`, supprime uniquement l'ancien raccourci WiFiMouse, puis crée un raccourci vers le fichier `start_hidden.vbs` du dossier du projet. Pour arrêter le serveur, utilise le Gestionnaire des tâches et termine le processus Python correspondant. Les journaux sont écrits dans `logs/server.log` ; ce dossier est ignoré par Git.
+Le raccourci du dossier Démarrage doit pointer vers `server/start_hidden.vbs`, et non vers `server/start.bat`. Pour le remplacer : ouvre `shell:startup`, supprime uniquement l'ancien raccourci WiFiMouse, puis crée un raccourci vers le fichier `server/start_hidden.vbs` du dossier du projet. Pour arrêter le serveur, utilise le Gestionnaire des tâches et termine le processus Python correspondant. Les journaux sont écrits dans `server/logs/server.log` ; ce dossier est ignoré par Git.
 
-Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise toujours `start.bat`. Le lanceur discret vérifie les dépendances Python avant de démarrer et ne les installe que si un module requis manque ; tout échec de démarrage, y compris un module manquant, est consigné dans `logs/server.log`.
+Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise toujours `server/start.bat`. Le lanceur discret vérifie les dépendances Python avant de démarrer et ne les installe que si un module requis manque ; tout échec de démarrage, y compris un module manquant, est consigné dans `server/logs/server.log`.
 
 ## Utilisation
 
@@ -29,7 +29,7 @@ Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise touj
 
 ## Lanceur d'applications
 
-Dans l'onglet **Applications** de WiFiMouse, ouvre **Gérer les applis** puis **Détecter**. Le serveur recherche les raccourcis du menu Démarrer Windows et du bureau, y compris les raccourcis créés par Chrome pour ses applications web installées (PWA). Tu peux ajouter les applications souhaitées, les retirer ou les renommer. La liste est enregistrée dans `apps.json`.
+Dans l'onglet **Applications** de WiFiMouse, ouvre **Gérer les applis** puis **Détecter**. Le serveur recherche les raccourcis du menu Démarrer Windows et du bureau, y compris les raccourcis créés par Chrome pour ses applications web installées (PWA). Tu peux ajouter les applications souhaitées, les retirer ou les renommer. La liste est enregistrée dans `server/apps.json`.
 
 Pour détecter une application Chrome, elle doit être installée dans Chrome et disposer d'un raccourci Windows. Si elle n'apparaît pas, ouvre Chrome, vérifie qu'elle est bien installée comme application, puis relance la détection.
 
@@ -77,12 +77,12 @@ Onglet **Outils** → « Dicter » : reconnaissance vocale native Android (fran�
 
 Onglet **Outils** → section mise à jour : version actuelle, « Vérifier » (GitHub Releases de `dartist-fr/WifiMouse`), « Mettre à jour » avec confirmation, « Version précédente » pour revenir en arrière. Vérification automatique optionnelle à la connexion.
 
-- Téléchargement de l'archive de la release, vérification SHA-256 quand GitHub fournit l'empreinte, contrôle de syntaxe du nouveau `server.py` avant installation.
+- Téléchargement de l'archive de la release, vérification SHA-256 quand GitHub fournit l'empreinte, contrôle de syntaxe du nouveau `server/server.py` avant installation.
 - Sauvegarde horodatée dans `backup/` avant remplacement, restauration automatique si l'installation échoue.
-- `trusted.json`, `apps.json`, `logs/` et les configurations personnelles ne sont **jamais** écrasés. Seuls les fichiers du programme (liste blanche) sont remplacés.
+- `server/trusted.json`, `server/apps.json`, `server/logs/` et les configurations personnelles ne sont **jamais** écrasés. Seuls les fichiers du programme (liste blanche) sont remplacés.
 - Le serveur redémarre tout seul après la mise à jour ou le retour arrière.
 
-**Publier une release** (mainteneur) : créer une GitHub Release avec un tag `vX.Y.Z` (ex. `v0.5.0`) ; joindre si possible un zip `WiFiMouse-server.zip` contenant `server.py`, `index.html` et les fichiers du programme à la racine (sinon le zipball du tag est utilisé). Mettre à jour `VERSION` dans `server.py` avant de taguer.
+**Publier une release** (mainteneur) : créer une GitHub Release avec un tag `vX.Y.Z` (ex. `v0.5.0`) ; joindre si possible un zip `WiFiMouse-server.zip` contenant `server/server.py`, `web/index.html` et les fichiers du programme à la racine (sinon le zipball du tag est utilisé). Mettre à jour `VERSION` dans `server/server.py` avant de taguer.
 
 ## Fichiers, applications, navigateur
 
@@ -109,4 +109,4 @@ Concrètement, le modèle sans PIN signifie qu'un appareil du réseau local peut
 
 ## Dépendances
 
-Elles sont listées dans `requirements.txt` et installées par `start.bat`.
+Elles sont listées dans `server/requirements.txt` et installées par `server/start.bat`.
