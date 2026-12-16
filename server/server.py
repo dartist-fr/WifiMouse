@@ -151,9 +151,11 @@ def server_info():
             "wol_available": bool(mac), "features": dict(FEATURES)}
 
 DISCOVERY_PORT = 8766  # UDP : l'appli téléphone cherche les PC WiFiMouse ici
-ROOT = pathlib.Path(__file__).parent
-TRUSTED_FILE = ROOT / "trusted.json"
-APPS_FILE = ROOT / "apps.json"
+SERVER_DIR = pathlib.Path(__file__).parent
+ROOT = SERVER_DIR.parent
+WEB = ROOT / "web"
+TRUSTED_FILE = SERVER_DIR / "trusted.json"
+APPS_FILE = SERVER_DIR / "apps.json"
 
 DEFAULT_APPS = {
     "Chrome": {"cmd": 'start "" chrome', "icon": "🌐"},
@@ -1066,7 +1068,7 @@ def is_protected_path(p):
         return True
     if os.name == "nt" and len(p.parts) <= 1:
         return True
-    if p.parent == ROOT.resolve() and p.name in (
+    if p.parent in (SERVER_DIR.resolve(), WEB.resolve()) and p.name in (
             "server.py", "index.html", "trusted.json", "apps.json", "requirements.txt"):
         return True
     return False
@@ -1157,13 +1159,14 @@ async def api_search(request):
 # ---------------- Mise à jour du serveur (GitHub Releases) ----------------
 # Ne touche jamais à trusted.json, apps.json, logs/ ni aux configurations.
 UPDATE_ALLOW_FILES = {
-    "server.py", "index.html", "README.md", "CHANGELOG.md", "RAPPORT.md",
-    "requirements.txt", "manifest.webmanifest", "sw.js", "start.bat",
-    "start_hidden.vbs", "trusted.example.json", "icon-192.png",
-    "icon-512.png", "icon-maskable.png", ".gitignore",
+    "server/server.py", "web/index.html", "README.md", "CHANGELOG.md",
+    "MUSE.md", "server/requirements.txt", "web/manifest.webmanifest",
+    "web/sw.js", "server/start.bat", "server/start_hidden.vbs",
+    "server/trusted.example.json", "web/icon-192.png",
+    "web/icon-512.png", "web/icon-maskable.png", ".gitignore",
 }
 UPDATE_ALLOW_PREFIXES = ("android/", "tests/")
-UPDATE_PROTECTED = {"trusted.json", "apps.json"}
+UPDATE_PROTECTED = {"server/trusted.json", "server/apps.json"}
 
 
 def parse_version(v):
@@ -1196,7 +1199,7 @@ def select_release_asset(release):
 
 def _update_allowed(rel):
     rel = rel.replace("\\", "/").lstrip("/")
-    if not rel or rel in UPDATE_PROTECTED or rel.startswith("logs/") or rel.startswith("backup/"):
+    if not rel or rel in UPDATE_PROTECTED or rel.startswith("server/logs/") or rel.startswith("server/backup/"):
         return False
     if rel in UPDATE_ALLOW_FILES:
         return True
@@ -1222,7 +1225,7 @@ def backup_current(root=ROOT, stamp=None):
     """Sauvegarde horodatée des fichiers remplaçables (hors config/données)."""
     root = pathlib.Path(root)
     stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
-    dest = root / "backup" / stamp
+    dest = root / "server" / "backup" / stamp
     dest.mkdir(parents=True, exist_ok=True)
     saved = []
     candidates = list(UPDATE_ALLOW_FILES)
@@ -1245,7 +1248,7 @@ def backup_current(root=ROOT, stamp=None):
 
 
 def latest_backup(root=ROOT):
-    base = pathlib.Path(root) / "backup"
+    base = pathlib.Path(root) / "server" / "backup"
     if not base.is_dir():
         return None
     dirs = sorted([d for d in base.iterdir() if d.is_dir()], key=lambda d: d.name)
@@ -1293,12 +1296,12 @@ def apply_update_zip(data, root=ROOT):
             if root.resolve() not in target.parents and target != root.resolve():
                 raise ValueError("chemin dangereux dans l'archive : " + info.filename)
             members[rel] = info
-    if "server.py" not in members and "index.html" not in members:
-        raise ValueError("archive sans server.py ni index.html : mise à jour refusée")
+    if "server/server.py" not in members and "web/index.html" not in members:
+        raise ValueError("archive sans server/server.py ni web/index.html : mise à jour refusée")
     # Contrôle syntaxe du nouveau serveur avant de toucher à l'existant.
-    if "server.py" in members:
+    if "server/server.py" in members:
         try:
-            compile(archive.read(members["server.py"]).decode("utf-8"), "server.py", "exec")
+            compile(archive.read(members["server/server.py"]).decode("utf-8"), "server/server.py", "exec")
         except (SyntaxError, UnicodeDecodeError) as e:
             raise ValueError("nouveau server.py invalide, mise à jour refusée") from e
     backup = backup_current(root)
@@ -1354,7 +1357,7 @@ def _schedule_restart():
             helper = ("import time,subprocess,sys,os;"
                       "time.sleep(2);"
                       "subprocess.Popen([sys.executable, sys.argv[1]], cwd=sys.argv[2])")
-            subprocess.Popen([sys.executable, "-c", helper, str(ROOT / "server.py"), str(ROOT)],
+            subprocess.Popen([sys.executable, "-c", helper, str(SERVER_DIR / "server.py"), str(ROOT)],
                              cwd=str(ROOT))
         finally:
             os._exit(0)
@@ -1436,7 +1439,7 @@ STATIC = {
 
 def static_handler(fname, ctype):
     async def handler(request):
-        p = ROOT / fname
+        p = WEB / fname
         if not p.is_file():
             raise web.HTTPNotFound()
         return web.FileResponse(p, headers={"Content-Type": ctype, "Cache-Control": "no-cache"})
@@ -1444,7 +1447,7 @@ def static_handler(fname, ctype):
 
 
 async def index(request):
-    return web.FileResponse(ROOT / "index.html", headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 def local_ip():
