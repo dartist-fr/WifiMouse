@@ -12,7 +12,7 @@ import tempfile
 import unittest
 import zipfile
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "server"))
 
 import server  # noqa: E402
 from aiohttp import FormData  # noqa: E402
@@ -99,7 +99,7 @@ class TestPureFunctions(unittest.TestCase):
         self.assertIsNone(server.sanitize_name("../evil"))
         self.assertIsNone(server.sanitize_name("a/b"))
         self.assertIsNone(server.sanitize_name(""))
-        self.assertTrue(server.is_protected_path(server.ROOT / "server.py"))
+        self.assertTrue(server.is_protected_path(server.SERVER_DIR / "server.py"))
         self.assertTrue(server.is_protected_path(pathlib.Path.home()))
         self.assertTrue(server.is_protected_path(pathlib.Path("/")))
 
@@ -119,10 +119,12 @@ class TestPureFunctions(unittest.TestCase):
 class TestUpdateZip(unittest.TestCase):
     def _make_root(self, td):
         root = pathlib.Path(td)
-        (root / "server.py").write_text("# ancien\n", encoding="utf-8")
-        (root / "index.html").write_text("ancien", encoding="utf-8")
-        (root / "apps.json").write_text('{"perso": 1}', encoding="utf-8")
-        (root / "trusted.json").write_text('["jeton"]', encoding="utf-8")
+        (root / "server").mkdir()
+        (root / "web").mkdir()
+        (root / "server" / "server.py").write_text("# ancien\n", encoding="utf-8")
+        (root / "web" / "index.html").write_text("ancien", encoding="utf-8")
+        (root / "server" / "apps.json").write_text('{"perso": 1}', encoding="utf-8")
+        (root / "server" / "trusted.json").write_text('["jeton"]', encoding="utf-8")
         return root
 
     def _zip(self, members):
@@ -136,22 +138,22 @@ class TestUpdateZip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = self._make_root(td)
             blob = self._zip({
-                "WifiMouse-0.5.0/server.py": "# nouveau\n",
-                "WifiMouse-0.5.0/index.html": "nouveau",
-                "WifiMouse-0.5.0/apps.json": '{"ecrase": 1}',
-                "WifiMouse-0.5.0/trusted.json": "[]",
+                "WifiMouse-0.5.0/server/server.py": "# nouveau\n",
+                "WifiMouse-0.5.0/web/index.html": "nouveau",
+                "WifiMouse-0.5.0/server/apps.json": '{"ecrase": 1}',
+                "WifiMouse-0.5.0/server/trusted.json": "[]",
                 "WifiMouse-0.5.0/../evil.txt": "x",
-                "WifiMouse-0.5.0/logs/server.log": "x",
+                "WifiMouse-0.5.0/server/logs/server.log": "x",
             })
             updated, backup = server.apply_update_zip(blob, root)
-            self.assertEqual(sorted(updated), ["index.html", "server.py"])
-            self.assertEqual((root / "server.py").read_text(), "# nouveau\n")
-            self.assertEqual((root / "apps.json").read_text(), '{"perso": 1}')
-            self.assertEqual((root / "trusted.json").read_text(), '["jeton"]')
+            self.assertEqual(sorted(updated), ["server/server.py", "web/index.html"])
+            self.assertEqual((root / "server" / "server.py").read_text(), "# nouveau\n")
+            self.assertEqual((root / "server" / "apps.json").read_text(), '{"perso": 1}')
+            self.assertEqual((root / "server" / "trusted.json").read_text(), '["jeton"]')
             self.assertFalse((root.parent / "evil.txt").exists())
             restored = server.restore_backup(backup, root)
-            self.assertIn("server.py", restored)
-            self.assertEqual((root / "server.py").read_text(), "# ancien\n")
+            self.assertIn("server/server.py", restored)
+            self.assertEqual((root / "server" / "server.py").read_text(), "# ancien\n")
 
     def test_apply_rejects_bad_archives(self):
         with tempfile.TemporaryDirectory() as td:
@@ -161,8 +163,8 @@ class TestUpdateZip(unittest.TestCase):
             with self.assertRaises(ValueError):  # ni server.py ni index.html
                 server.apply_update_zip(self._zip({"readme.txt": "x"}), root)
             with self.assertRaises(ValueError):  # syntaxe Python invalide
-                server.apply_update_zip(self._zip({"server.py": "def (:"}), root)
-            self.assertEqual((root / "server.py").read_text(), "# ancien\n")
+                server.apply_update_zip(self._zip({"server/server.py": "def (:"}), root)
+            self.assertEqual((root / "server" / "server.py").read_text(), "# ancien\n")
 
 
 class TestEndpoints(unittest.IsolatedAsyncioTestCase):
