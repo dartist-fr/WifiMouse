@@ -1161,7 +1161,7 @@ async def api_search(request):
 UPDATE_ALLOW_FILES = {
     "server/server.py", "web/index.html", "README.md", "CHANGELOG.md",
     "MUSE.md", "server/requirements.txt", "web/manifest.webmanifest",
-    "web/sw.js", "server/start.bat", "server/start_hidden.vbs",
+    "web/sw.js", "server/start.bat", "server/start_hidden.vbs", "server/actualiser.bat",
     "server/trusted.example.json", "web/icon-192.png",
     "web/icon-512.png", "web/icon-maskable.png", ".gitignore",
 }
@@ -1364,14 +1364,13 @@ def _schedule_restart():
     threading.Thread(target=restart, daemon=True).start()
 
 
-# ---------------- Mise à jour automatique (chaque commit sur main) ----------------
-# Le serveur suit la branche main du repo : au démarrage puis toutes les
-# heures, il compare le dernier commit GitHub à celui installé. S'il a
-# changé, il télécharge l'archive du commit, l'applique avec la même
-# sauvegarde/protection que la mise à jour manuelle, puis redémarre.
-# trusted.json et apps.json ne sont jamais écrasés. Désactivable avec la
-# variable d'environnement WIFIMOUSE_AUTO_UPDATE=0.
-AUTO_UPDATE_INTERVAL = 3600  # secondes entre deux vérifications
+# ---------------- Mise à jour manuelle (actualiser.bat) ----------------
+# Rien ne se fait tout seul : la mise à jour ne part que lorsque
+# l'utilisateur double-clique server/actualiser.bat, qui lance
+# « server.py --update-now ». On compare alors le dernier commit de main
+# sur GitHub à celui installé ; s'il a changé, on télécharge l'archive du
+# commit et on l'applique avec sauvegarde. trusted.json et apps.json ne
+# sont jamais écrasés.
 INSTALLED_COMMIT_FILE = SERVER_DIR / ".installed-commit"
 
 
@@ -1397,17 +1396,13 @@ def installed_commit(path=INSTALLED_COMMIT_FILE):
     return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
 
 
-def auto_update_once(fetch_commit=_github_main_commit, download=_download,
-                     apply_zip=apply_update_zip, state_file=INSTALLED_COMMIT_FILE):
-    """Une vérification. Retourne (action, sha) :
-    "initialise" premier lancement, on note le commit sans rien appliquer ;
-    "a-jour" rien à faire ; "mis-a-jour" archive appliquée, redémarrage requis.
+def update_now(fetch_commit=_github_main_commit, download=_download,
+               apply_zip=apply_update_zip, state_file=INSTALLED_COMMIT_FILE):
+    """Mise à jour à la demande (actualiser.bat). Retourne (action, sha) :
+    "a-jour" déjà sur le dernier commit ; "mis-a-jour" archive appliquée.
     """
     sha = fetch_commit()
     current = installed_commit(state_file)
-    if current is None:
-        pathlib.Path(state_file).write_text(sha + "\n", encoding="utf-8")
-        return ("initialise", sha)
     if current == sha:
         return ("a-jour", sha)
     blob = download(f"https://codeload.github.com/{GITHUB_REPO}/zip/{sha}")
@@ -1415,18 +1410,6 @@ def auto_update_once(fetch_commit=_github_main_commit, download=_download,
     pathlib.Path(state_file).write_text(sha + "\n", encoding="utf-8")
     return ("mis-a-jour", sha)
 
-
-def auto_update_loop(interval=AUTO_UPDATE_INTERVAL):
-    while True:
-        try:
-            action, sha = auto_update_once()
-            if action == "mis-a-jour":
-                print(f"Mise à jour automatique installée (commit {sha[:7]}), redémarrage…")
-                _schedule_restart()
-                return
-        except Exception as e:  # hors ligne, GitHub injoignable, archive refusée…
-            print(f"Mise à jour automatique : vérification impossible ({e}), nouvel essai dans {interval // 60} min.")
-        time.sleep(interval)
 
 
 async def api_update_check(request):
@@ -1589,6 +1572,18 @@ def make_app():
 app = make_app()
 
 if __name__ == "__main__":
+    if "--update-now" in sys.argv:
+        try:
+            action, sha = update_now()
+        except Exception as e:
+            print(f"Mise à jour impossible : {e}")
+            print("Rien n'a été modifié, la version actuelle est conservée.")
+            sys.exit(1)
+        if action == "a-jour":
+            print(f"Déjà à jour (commit {sha[:7]}), rien à faire.")
+        else:
+            print(f"Mise à jour installée (commit {sha[:7]}).")
+        sys.exit(0)
     load_apps()
     print("=" * 44)
     print(f"  Adresse : http://{local_ip()}:{PORT}")
@@ -1599,9 +1594,6 @@ if __name__ == "__main__":
         print("  Bureau à distance désactivé : pip install mss pillow")
     print("=" * 44)
     threading.Thread(target=discovery_loop, daemon=True).start()
-    if os.environ.get("WIFIMOUSE_AUTO_UPDATE", "1") != "0":
-        threading.Thread(target=auto_update_loop, daemon=True).start()
-        print("  Mise à jour automatique : suit chaque commit de main sur GitHub.")
     try:
         web.run_app(app, host="0.0.0.0", port=PORT, print=None)
     except OSError as e:

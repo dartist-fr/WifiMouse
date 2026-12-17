@@ -319,28 +319,28 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestAutoUpdate(unittest.TestCase):
+class TestManualUpdate(unittest.TestCase):
     SHA_A = "a" * 40
     SHA_B = "b" * 40
 
-    def test_first_run_records_commit_without_applying(self):
+    def test_first_run_applies_latest_commit(self):
         with tempfile.TemporaryDirectory() as td:
             state = pathlib.Path(td) / ".installed-commit"
             applied = []
-            action, sha = server.auto_update_once(
+            action, sha = server.update_now(
                 fetch_commit=lambda: self.SHA_A,
-                download=lambda url: b"",
+                download=lambda url: b"zip",
                 apply_zip=lambda blob: applied.append(blob),
                 state_file=state)
-            self.assertEqual((action, sha), ("initialise", self.SHA_A))
-            self.assertEqual(applied, [])
+            self.assertEqual((action, sha), ("mis-a-jour", self.SHA_A))
+            self.assertEqual(applied, [b"zip"])
             self.assertEqual(server.installed_commit(state), self.SHA_A)
 
     def test_up_to_date_does_nothing(self):
         with tempfile.TemporaryDirectory() as td:
             state = pathlib.Path(td) / ".installed-commit"
             state.write_text(self.SHA_A + "\n", encoding="utf-8")
-            action, _ = server.auto_update_once(
+            action, _ = server.update_now(
                 fetch_commit=lambda: self.SHA_A,
                 download=lambda url: self.fail("téléchargement inattendu"),
                 apply_zip=lambda blob: self.fail("application inattendue"),
@@ -358,7 +358,7 @@ class TestAutoUpdate(unittest.TestCase):
             def fake_apply(blob):
                 seen["blob"] = blob
                 return (["server/server.py"], pathlib.Path(td))
-            action, sha = server.auto_update_once(
+            action, sha = server.update_now(
                 fetch_commit=lambda: self.SHA_B,
                 download=fake_download, apply_zip=fake_apply, state_file=state)
             self.assertEqual((action, sha), ("mis-a-jour", self.SHA_B))
@@ -373,7 +373,7 @@ class TestAutoUpdate(unittest.TestCase):
             def bad_apply(blob):
                 raise ValueError("archive refusée")
             with self.assertRaises(ValueError):
-                server.auto_update_once(
+                server.update_now(
                     fetch_commit=lambda: self.SHA_B,
                     download=lambda url: b"zip", apply_zip=bad_apply,
                     state_file=state)
