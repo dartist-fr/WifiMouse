@@ -3,9 +3,11 @@ package fr.dartist.wifimouse;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInstaller;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
@@ -13,6 +15,7 @@ import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
 import android.view.Gravity;
@@ -45,6 +48,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.OutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.DatagramPacket;
@@ -247,10 +251,157 @@ public class MainActivity extends Activity {
         buttons.addView(manual);
         root.addView(buttons);
 
+        Button update = new Button(this);
+        update.setText("Mettre à jour l'appli (v" + currentVersion() + ")");
+        update.setOnClickListener(v -> checkAppUpdate(true));
+        root.addView(update);
+
         setContentView(root);
         loadKnownDevices();
         adapter.notifyDataSetChanged();
         discover();
+        checkAppUpdate(false);
+    }
+
+    // ---------------- Mise à jour de l'appli (sans Obtainium) ----------------
+
+    private String currentVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "0";
+        }
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.replaceAll("[^0-9.]", "").split("\\.");
+        String[] pb = b.replaceAll("[^0-9.]", "").split("\\.");
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            int va = i < pa.length && !pa[i].isEmpty() ? Integer.parseInt(pa[i]) : 0;
+            int vb = i < pb.length && !pb[i].isEmpty() ? Integer.parseInt(pb[i]) : 0;
+            if (va != vb) return Integer.compare(va, vb);
+        }
+        return 0;
+    }
+
+    private void checkAppUpdate(boolean manual) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(
+                        "https://api.github.com/repos/dartist-fr/WifiMouse/releases/latest").openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "WiFiMouse-Android");
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+                }
+                JSONObject release = new JSONObject(body.toString());
+                String latest = release.optString("tag_name", "").replaceFirst("^v", "");
+                String apkUrl = "";
+                JSONArray assets = release.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject asset = assets.getJSONObject(i);
+                        if (asset.optString("name", "").endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                }
+                final String version = latest;
+                final String url = apkUrl;
+                runOnUiThread(() -> {
+                    if (!version.isEmpty() && !url.isEmpty()
+                            && compareVersions(version, currentVersion()) > 0) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Mise à jour disponible")
+                                .setMessage("WiFiMouse v" + version + " est disponible "
+                                        + "(version actuelle : v" + currentVersion() + ").")
+                                .setPositiveButton("Installer", (dlg, w) -> downloadAndInstall(url))
+                                .setNegativeButton("Plus tard", null)
+                                .show();
+                    } else if (manual) {
+                        Toast.makeText(this, "L'appli est à jour (v" + currentVersion() + ")",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                if (manual) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Impossible de vérifier la mise à jour : " + e.getMessage(),
+                            Toast.LENGTH_LONG).show());
+                }
+            }
+        }).start();
+    }
+
+    private void downloadAndInstall(String apkUrl) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Autorisation nécessaire")
+                    .setMessage("Android demande d'autoriser WiFiMouse à installer "
+                            + "des applications. Active l'autorisation, puis réessaie.")
+                    .setPositiveButton("Ouvrir les réglages", (dlg, w) -> startActivity(
+                            new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("Annuler", null)
+                    .show();
+            return;
+        }
+        Toast.makeText(this, "Téléchargement de la mise à jour…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                long size = conn.getContentLengthLong();
+                PackageInstaller installer = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(getPackageName());
+                int sessionId = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(sessionId);
+                     InputStream in = conn.getInputStream();
+                     OutputStream out = session.openWrite("update.apk", 0, size)) {
+                    byte[] buffer = new byte[65536];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                    session.fsync(out);
+                    Intent intent = new Intent(this, MainActivity.class)
+                            .setAction("fr.dartist.wifimouse.INSTALL_RESULT");
+                    PendingIntent pending = PendingIntent.getActivity(this, sessionId, intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                    session.commit(pending.getIntentSender());
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Échec de la mise à jour : " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && "fr.dartist.wifimouse.INSTALL_RESULT".equals(intent.getAction())) {
+            int statusCode = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+            if (statusCode == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) startActivity(confirm);
+            } else if (statusCode == PackageInstaller.STATUS_SUCCESS) {
+                Toast.makeText(this, "Mise à jour installée", Toast.LENGTH_LONG).show();
+            } else if (statusCode != -1) {
+                String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                Toast.makeText(this, "Installation refusée"
+                        + (message != null ? " : " + message : ""), Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void discover() {
