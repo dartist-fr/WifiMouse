@@ -21,7 +21,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 class TestPureFunctions(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(server.VERSION, "0.4.6")
+        self.assertEqual(server.VERSION, "0.4.7")
         self.assertEqual(server.parse_version("v0.4.1"), (0, 4, 1))
         self.assertEqual(server.parse_version("1.2"), (1, 2, 0))
         self.assertEqual(server.parse_version("nimporte"), ())
@@ -40,16 +40,10 @@ class TestPureFunctions(unittest.TestCase):
     def test_server_info(self):
         info = server.server_info()
         self.assertEqual(info["app"], "WiFiMouse")
-        self.assertEqual(info["version"], "0.4.6")
+        self.assertEqual(info["version"], "0.4.7")
         self.assertNotIn("clipboard", info["features"])
         self.assertNotIn("share", info["features"])
         self.assertEqual(info["wol_available"], bool(info["mac"]))
-
-    def test_presentation_keys(self):
-        self.assertEqual(server.presentation_keys("next"), ["pagedown"])
-        self.assertEqual(server.presentation_keys("first"), ["ctrl", "home"])
-        self.assertEqual(server.presentation_keys("black"), ["b"])
-        self.assertEqual(server.presentation_keys("inconnu"), [])
 
     def test_validate_power(self):
         self.assertEqual(server.validate_power({"a": "lock"}), (True, ""))
@@ -83,8 +77,6 @@ class TestPureFunctions(unittest.TestCase):
         self.assertFalse(server.handle({"t": "url", "u": "file:///etc/passwd"})["ok"])
         self.assertFalse(server.handle({"t": "power", "a": "shutdown"})["ok"])
         self.assertFalse(server.handle({"t": "inconnu"})["ok"])
-        self.assertTrue(server.handle({"t": "present", "a": "next"})["ok"])
-        self.assertTrue(server.handle({"t": "present", "a": "laser", "x": 2, "y": -1})["ok"])
 
     def test_sanitize_and_protected(self):
         self.assertEqual(server.sanitize_name("rapport.pdf"), "rapport.pdf")
@@ -187,7 +179,7 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
     async def test_info(self):
         resp = await self.client.get("/api/info")
         data = await resp.json()
-        self.assertEqual(data["version"], "0.4.6")
+        self.assertEqual(data["version"], "0.4.7")
 
     async def test_files_ops_and_search(self):
         (self.root / "rapport-final.txt").write_text("contenu", encoding="utf-8")
@@ -264,15 +256,14 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
                                       json={})
         self.assertEqual(resp.status, 400)  # confirmation requise
 
-    async def test_websocket_auth_present_and_power_guard(self):
+    async def test_websocket_auth_and_power_guard(self):
         server.kb.calls.clear()
         async with self.client.ws_connect("/ws") as ws:
             await ws.send_json({"t": "auth", "token": self.token})
             msg = await ws.receive_json()
             self.assertEqual(msg["t"], "ok")
-            self.assertEqual(msg["version"], "0.4.6")
-            self.assertIn("presentation", msg["features"])
-            await ws.send_json({"t": "present", "a": "next"})
+            self.assertEqual(msg["version"], "0.4.7")
+            self.assertNotIn("presentation", msg["features"])
             await ws.send_json({"t": "power", "a": "shutdown"})  # sans confirmation
             msg = await ws.receive_json()
             self.assertEqual(msg["t"], "result")

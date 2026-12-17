@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -116,7 +116,7 @@ except Exception:
 PORT = 8765
 MAX_TEXT = 10000
 FEATURES = {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS, "input": HAVE_INPUT,
-            "presentation": True, "power": os.name == "nt",
+            "power": os.name == "nt",
             "update": True, "files": True, "apps": True, "volume": os.name == "nt"}
 
 
@@ -570,81 +570,6 @@ def valid_http_url(u):
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
-# ---------------- Mode présentation ----------------
-# Mapping pur et testable. "black"/"white" (touches B/W) ne fonctionnent
-# que pendant un diaporama PowerPoint/Google Slides plein écran.
-PRESENT_KEYS = {
-    "next": ["pagedown"], "prev": ["pageup"],
-    "first": ["ctrl", "home"], "last": ["ctrl", "end"],
-    "black": ["b"], "white": ["w"],
-    "start": ["f5"], "stop": ["esc"],
-}
-
-
-def presentation_keys(action):
-    return list(PRESENT_KEYS.get(action, []))
-
-
-class _LaserOverlay:
-    """Point rouge toujours au premier plan (tkinter), gardé par try.
-
-    Si tkinter est absent ou sans affichage, on retombe sur le curseur seul.
-    """
-    def __init__(self):
-        self._queue = None
-        self._failed = False
-        self._lock = threading.Lock()
-
-    def move(self, fx, fy):
-        if self._failed:
-            return False
-        with self._lock:
-            if self._queue is None:
-                import queue
-                self._queue = queue.Queue()
-                threading.Thread(target=self._run, daemon=True).start()
-        self._queue.put((fx, fy, time.monotonic()))
-        return True
-
-    def _run(self):
-        try:
-            import tkinter as tk
-            root = tk.Tk()
-            root.overrideredirect(True)
-            root.attributes("-topmost", True)
-            try:
-                root.attributes("-transparentcolor", "white")
-            except Exception:
-                pass
-            canvas = tk.Canvas(root, width=28, height=28, bg="white", highlightthickness=0)
-            canvas.pack()
-            canvas.create_oval(4, 4, 24, 24, fill="red", outline="darkred")
-            root.withdraw()
-            last_move = [0.0]
-
-            def poll():
-                try:
-                    while True:
-                        fx, fy, at = self._queue.get_nowait()
-                        m = monitor()
-                        root.geometry(f"+{int(m['left'] + fx * m['width']) - 14}"
-                                      f"+{int(m['top'] + fy * m['height']) - 14}")
-                        root.deiconify()
-                        root.attributes("-topmost", True)
-                        last_move[0] = at
-                except Exception:
-                    pass
-                if last_move[0] and time.monotonic() - last_move[0] > 4:
-                    root.withdraw()
-                    last_move[0] = 0.0
-                root.after(16, poll)
-            poll()
-            root.mainloop()
-        except Exception:
-            self._failed = True
-
-
-laser = _LaserOverlay()
 
 
 def handle(d):
@@ -678,17 +603,6 @@ def handle(d):
         if any(resolve(n) is None for n in names):
             return {"ok": False, "error": "touche inconnue"}
         hotkey(names)
-    elif t == "present":
-        action = d.get("a")
-        if action == "laser":
-            fx = clamp_float(d.get("x", 0), 0, 1)
-            fy = clamp_float(d.get("y", 0), 0, 1)
-            move_abs(fx, fy)
-            laser.move(fx, fy)
-        elif action in PRESENT_KEYS:
-            hotkey(presentation_keys(action))
-        else:
-            return {"ok": False, "error": "action de présentation inconnue"}
     elif t == "volume":
         direction = clamp_int(d.get("direction", 0), -1, 1)
         if os.name == "nt" and direction in (-1, 1):

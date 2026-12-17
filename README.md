@@ -1,6 +1,6 @@
 # WiFi Mouse
 
-Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackpad, clics, clavier, commandes multimédia, lanceur d'applications, bureau à distance, transfert de fichiers, mode présentation, dictée vocale et réveil du PC (Wake-on-LAN). Version 0.4.0 — voir `CHANGELOG.md` et `RAPPORT.md`.
+Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackpad, clics, clavier, commandes multimédia, lanceur d'applications, bureau à distance, transfert de fichiers, dictée vocale et réveil du PC (Wake-on-LAN). Version 0.4.0 — voir `CHANGELOG.md` et `RAPPORT.md`.
 
 ## Installation
 
@@ -53,9 +53,6 @@ Installe WiFiMouse comme **application** depuis le menu d'installation de Chrome
 3. **Démarrage rapide** : le désactiver (Options d'alimentation) : avec lui, l'arrêt complet est une veille hybride qui bloque souvent le réveil.
 4. **Réseau** : le réveil classique exige en général un câble Ethernet. Le Wake-on-Wireless-LAN (Wi-Fi) n'est supporté que par certaines cartes et rarement depuis l'arrêt complet. Depuis la veille prolongée (hibernation), le réveil dépend du matériel et n'est pas garanti. Le téléphone et le PC doivent être sur le même réseau local.
 
-## Mode présentation
-
-Onglet **Présentation** : grandes zones tactile pour diapositive suivante/précédente, première/dernière, écran noir (touche B) / blanc (W) pendant le diaporama, démarrage (F5) / arrêt (Échap), et pavé **pointeur laser** : le doigt déplace un point rouge toujours au premier plan sur l'écran du PC (avec repli sur le curseur si l'affichage du point est impossible). Compatible PowerPoint, Google Slides et lecteurs PDF plein écran.
 
 ## Dictée vocale
 
