@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.11"
+VERSION = "0.4.12"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:

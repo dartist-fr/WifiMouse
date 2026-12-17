@@ -363,13 +363,16 @@ public class MainActivity extends Activity {
                         PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName(getPackageName());
                 int sessionId = installer.createSession(params);
-                try (PackageInstaller.Session session = installer.openSession(sessionId);
-                     InputStream in = conn.getInputStream();
-                     OutputStream out = session.openWrite("update.apk", 0, size)) {
-                    byte[] buffer = new byte[65536];
-                    int read;
-                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
-                    session.fsync(out);
+                try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+                    // Le flux d'écriture doit être fermé avant commit(),
+                    // sinon Android refuse : « Files still open ».
+                    try (InputStream in = conn.getInputStream();
+                         OutputStream out = session.openWrite("update.apk", 0, size)) {
+                        byte[] buffer = new byte[65536];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                        session.fsync(out);
+                    }
                     Intent intent = new Intent(this, MainActivity.class)
                             .setAction("fr.dartist.wifimouse.INSTALL_RESULT");
                     PendingIntent pending = PendingIntent.getActivity(this, sessionId, intent,
