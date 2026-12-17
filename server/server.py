@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.8"
+VERSION = "0.4.9"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -1223,18 +1223,36 @@ def apply_update_zip(data, root=ROOT):
 
 
 def _github_latest_release():
+    """Dernière release sans l'API GitHub (limitée à 60 requêtes/heure/IP
+    sans compte, vite épuisée) : la page /releases/latest redirige vers
+    /releases/tag/vX.Y.Z, et l'archive du tag est téléchargeable en direct.
+    """
+    import urllib.error
     import urllib.request
-    req = urllib.request.Request(
-        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "WiFiMouse/" + VERSION})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
-        code = getattr(e, "code", None)
-        if code == 404:
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
-        raise
+
+    req = urllib.request.Request(
+        f"https://github.com/{GITHUB_REPO}/releases/latest",
+        headers={"User-Agent": "WiFiMouse/" + VERSION})
+    try:
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=15)
+        return None
+    except urllib.error.HTTPError as e:
+        location = e.headers.get("Location", "") if e.headers else ""
+        match = re.search(r"/releases/tag/(v[0-9][^/]*)$", location)
+        if not match:
+            if e.code == 404:
+                return None
+            raise
+        tag = match.group(1)
+        return {"tag_name": tag, "name": tag, "body": "",
+                "html_url": f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}",
+                "assets": [{"name": f"WifiMouse-{tag}.zip",
+                            "browser_download_url":
+                                f"https://codeload.github.com/{GITHUB_REPO}/zip/refs/tags/{tag}"}]}
 
 
 def _download(url, limit=50 * 1024 * 1024):
@@ -1273,17 +1291,18 @@ INSTALLED_COMMIT_FILE = SERVER_DIR / ".installed-commit"
 
 
 def _github_main_commit():
+    """Dernier commit de main via le flux Atom public, sans l'API GitHub
+    (limitée à 60 requêtes/heure/IP sans compte)."""
     import urllib.request
     req = urllib.request.Request(
-        f"https://api.github.com/repos/{GITHUB_REPO}/commits/main",
-        headers={"Accept": "application/vnd.github+json",
-                 "User-Agent": "WiFiMouse/" + VERSION})
+        f"https://github.com/{GITHUB_REPO}/commits/main.atom",
+        headers={"User-Agent": "WiFiMouse/" + VERSION})
     with urllib.request.urlopen(req, timeout=15) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    sha = str(data.get("sha") or "")
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        text = resp.read().decode("utf-8", "replace")
+    match = re.search(r"/commit/([0-9a-f]{40})", text)
+    if not match:
         raise ValueError("réponse GitHub illisible (sha absent)")
-    return sha
+    return match.group(1)
 
 
 def installed_commit(path=INSTALLED_COMMIT_FILE):
