@@ -21,7 +21,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 class TestPureFunctions(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(server.VERSION, "0.4.7")
+        self.assertEqual(server.VERSION, "0.4.8")
         self.assertEqual(server.parse_version("v0.4.1"), (0, 4, 1))
         self.assertEqual(server.parse_version("1.2"), (1, 2, 0))
         self.assertEqual(server.parse_version("nimporte"), ())
@@ -40,7 +40,7 @@ class TestPureFunctions(unittest.TestCase):
     def test_server_info(self):
         info = server.server_info()
         self.assertEqual(info["app"], "WiFiMouse")
-        self.assertEqual(info["version"], "0.4.7")
+        self.assertEqual(info["version"], "0.4.8")
         self.assertNotIn("clipboard", info["features"])
         self.assertNotIn("share", info["features"])
         self.assertEqual(info["wol_available"], bool(info["mac"]))
@@ -179,7 +179,7 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
     async def test_info(self):
         resp = await self.client.get("/api/info")
         data = await resp.json()
-        self.assertEqual(data["version"], "0.4.7")
+        self.assertEqual(data["version"], "0.4.8")
 
     async def test_files_ops_and_search(self):
         (self.root / "rapport-final.txt").write_text("contenu", encoding="utf-8")
@@ -262,7 +262,7 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
             await ws.send_json({"t": "auth", "token": self.token})
             msg = await ws.receive_json()
             self.assertEqual(msg["t"], "ok")
-            self.assertEqual(msg["version"], "0.4.7")
+            self.assertEqual(msg["version"], "0.4.8")
             self.assertNotIn("presentation", msg["features"])
             await ws.send_json({"t": "power", "a": "shutdown"})  # sans confirmation
             msg = await ws.receive_json()

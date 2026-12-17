@@ -14,6 +14,8 @@ if errorlevel 1 (
 ) else (
   echo Relance du serveur...
 )
+echo Verification du raccourci de demarrage automatique...
+powershell -NoProfile -Command "$startup = [Environment]::GetFolderPath('Startup'); $link = Join-Path $startup 'WiFiMouse.lnk'; $shell = New-Object -ComObject WScript.Shell; $shortcut = $shell.CreateShortcut($link); $shortcut.TargetPath = '%~dp0server\start_hidden.vbs'; $shortcut.WorkingDirectory = '%~dp0server'; $shortcut.Description = 'Demarre le serveur WifiMouse'; $shortcut.Save(); Write-Host ('Raccourci de demarrage : ' + $link)"
 start "" wscript.exe "%~dp0server\start_hidden.vbs"
 echo.
 echo Termine. Ouvre l'appli WifiMouse sur ton telephone pour verifier.
