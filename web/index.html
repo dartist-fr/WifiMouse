@@ -1386,8 +1386,18 @@ window.checkUpdate = async function(manualCheck = true) {
   }
 };
 $('#upd-check').onclick = () => checkUpdate(true);
+let updArmed = false, updArmTimer = null;
 $('#upd-apply').onclick = async () => {
-  if (!confirm('Télécharger et installer la mise à jour du serveur ?\nLa configuration et les applis sont conservées, le serveur redémarrera.')) return;
+  if (!updArmed) {
+    updArmed = true;
+    $('#upd-apply').textContent = 'Confirmer la mise à jour ?';
+    $('#upd-status').textContent = 'La configuration et les applis sont conservées, le serveur redémarrera. Touche à nouveau pour confirmer.';
+    clearTimeout(updArmTimer);
+    updArmTimer = setTimeout(() => { updArmed = false; $('#upd-apply').textContent = 'Mettre à jour'; }, 6000);
+    return;
+  }
+  updArmed = false; clearTimeout(updArmTimer);
+  $('#upd-apply').textContent = 'Mettre à jour';
   $('#upd-status').textContent = 'Téléchargement et installation…';
   try {
     const r = await fetch('/api/update/apply', { method: 'POST',
@@ -1396,8 +1406,18 @@ $('#upd-apply').onclick = async () => {
     $('#upd-status').textContent = d.message || (r.ok ? 'Mise à jour installée.' : 'Échec (' + r.status + ')');
   } catch { $('#upd-status').textContent = 'Connexion coupée : le serveur redémarre peut-être déjà.'; }
 };
+let rbArmed = false, rbArmTimer = null;
 $('#upd-rollback').onclick = async () => {
-  if (!confirm('Revenir à la version précédente du serveur (dernière sauvegarde) ?')) return;
+  if (!rbArmed) {
+    rbArmed = true;
+    $('#upd-rollback').textContent = 'Confirmer le retour ?';
+    $('#upd-status').textContent = 'Revenir à la version précédente du serveur (dernière sauvegarde) ? Touche à nouveau pour confirmer.';
+    clearTimeout(rbArmTimer);
+    rbArmTimer = setTimeout(() => { rbArmed = false; $('#upd-rollback').textContent = 'Version précédente'; }, 6000);
+    return;
+  }
+  rbArmed = false; clearTimeout(rbArmTimer);
+  $('#upd-rollback').textContent = 'Version précédente';
   try {
     const r = await fetch('/api/update/rollback', { method: 'POST',
       headers: { ...hdr(), 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
