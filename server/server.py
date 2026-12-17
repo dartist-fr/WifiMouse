@@ -450,6 +450,18 @@ def clipboard_hash(text):
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
+def _open_clipboard(user32, attempts=10, delay=0.1, sleep=time.sleep):
+    """OpenClipboard échoue si un autre programme tient le presse-papiers
+    un instant (capture, gestionnaire de presse-papiers…) : réessayer
+    brièvement au lieu d'échouer tout de suite."""
+    for i in range(attempts):
+        if user32.OpenClipboard(None):
+            return True
+        if i < attempts - 1:
+            sleep(delay)
+    return False
+
+
 def _win_clipboard_get():
     import ctypes
     from ctypes import wintypes
@@ -457,8 +469,8 @@ def _win_clipboard_get():
     CF_UNICODETEXT = 13
     user32.GetClipboardData.restype = wintypes.HANDLE
     kernel32.GlobalLock.restype = ctypes.c_void_p
-    if not user32.OpenClipboard(None):
-        raise OSError("presse-papiers occupé")
+    if not _open_clipboard(user32):
+        raise OSError("presse-papiers occupé par un autre programme")
     try:
         if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
             return ""
@@ -493,9 +505,9 @@ def _win_clipboard_set(text):
         raise OSError("presse-papiers inaccessible")
     ctypes.memmove(ptr, data, len(data))
     kernel32.GlobalUnlock(handle)
-    if not user32.OpenClipboard(None):
+    if not _open_clipboard(user32):
         kernel32.GlobalFree(handle)
-        raise OSError("presse-papiers occupé")
+        raise OSError("presse-papiers occupé par un autre programme")
     try:
         user32.EmptyClipboard()
         if not user32.SetClipboardData(CF_UNICODETEXT, handle):

@@ -378,3 +378,20 @@ class TestManualUpdate(unittest.TestCase):
                     download=lambda url: b"zip", apply_zip=bad_apply,
                     state_file=state)
             self.assertEqual(server.installed_commit(state), self.SHA_A)
+
+
+class TestClipboardOpenRetry(unittest.TestCase):
+    def test_retries_until_clipboard_free(self):
+        calls = {"n": 0}
+        class FakeUser32:
+            def OpenClipboard(self, _):
+                calls["n"] += 1
+                return calls["n"] >= 3
+        self.assertTrue(server._open_clipboard(FakeUser32(), attempts=5, delay=0, sleep=lambda s: None))
+        self.assertEqual(calls["n"], 3)
+
+    def test_gives_up_after_attempts(self):
+        class FakeUser32:
+            def OpenClipboard(self, _):
+                return False
+        self.assertFalse(server._open_clipboard(FakeUser32(), attempts=3, delay=0, sleep=lambda s: None))

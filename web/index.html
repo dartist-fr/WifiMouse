@@ -1335,11 +1335,11 @@ $('#clip-to-pc').onclick = async () => {
   try {
     const r = await fetch('/api/clipboard', { method: 'POST',
       headers: { ...hdr(), 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-    if (!r.ok) throw new Error(r.status);
+    if (!r.ok) throw new Error((await r.text()).trim() || ('erreur ' + r.status));
     const d = await r.json();
     lastClipHash = d.hash || hash;
     $('#clip-status').textContent = d.unchanged ? 'Déjà présent sur le PC.' : '✓ Envoyé dans le presse-papiers du PC (Ctrl+V pour coller).';
-  } catch { $('#clip-status').textContent = 'Échec de l’envoi vers le PC.'; }
+  } catch (e) { $('#clip-status').textContent = 'Échec de l’envoi vers le PC : ' + (e.message || 'PC injoignable') + '. Réessaie dans quelques secondes.'; }
 };
 $('#clip-from-pc').onclick = async () => {
   try {
