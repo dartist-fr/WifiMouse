@@ -1173,7 +1173,7 @@ async def api_search(request):
 UPDATE_ALLOW_FILES = {
     "server/server.py", "web/index.html", "README.md", "CHANGELOG.md",
     "MUSE.md", "server/requirements.txt", "web/manifest.webmanifest",
-    "web/sw.js", "server/start.bat", "server/start_hidden.vbs", "actualiser.bat",
+    "web/sw.js", "server/start.bat", "server/start_hidden.vbs", "actualiser le repo.bat",
     "server/trusted.example.json", "web/icon-192.png",
     "web/icon-512.png", "web/icon-maskable.png", ".gitignore",
 }
@@ -1376,9 +1376,9 @@ def _schedule_restart():
     threading.Thread(target=restart, daemon=True).start()
 
 
-# ---------------- Mise à jour manuelle (actualiser.bat) ----------------
+# ---------------- Mise à jour manuelle (actualiser le repo.bat) ----------------
 # Rien ne se fait tout seul : la mise à jour ne part que lorsque
-# l'utilisateur double-clique actualiser.bat, qui lance
+# l'utilisateur double-clique actualiser le repo.bat, qui lance
 # « server.py --update-now ». On compare alors le dernier commit de main
 # sur GitHub à celui installé ; s'il a changé, on télécharge l'archive du
 # commit et on l'applique avec sauvegarde. trusted.json et apps.json ne
@@ -1410,7 +1410,7 @@ def installed_commit(path=INSTALLED_COMMIT_FILE):
 
 def update_now(fetch_commit=_github_main_commit, download=_download,
                apply_zip=apply_update_zip, state_file=INSTALLED_COMMIT_FILE):
-    """Mise à jour à la demande (actualiser.bat). Retourne (action, sha) :
+    """Mise à jour à la demande (actualiser le repo.bat). Retourne (action, sha) :
     "a-jour" déjà sur le dernier commit ; "mis-a-jour" archive appliquée.
     """
     sha = fetch_commit()
