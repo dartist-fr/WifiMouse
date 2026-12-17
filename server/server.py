@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -403,19 +403,37 @@ def get_volume():
 
 
 def set_volume(value):
-    """Règle le volume principal du PC (0-100 %) ; renvoie le niveau appliqué."""
+    """Règle le volume principal du PC (0-100 %) ; renvoie le niveau appliqué.
+
+    D'abord le réglage exact Windows (COM). Si celui-ci échoue sur ce PC,
+    repli sur les touches volume : descendre à zéro (50 pas de 2 %) puis
+    remonter au niveau demandé — moins élégant, mais ça marche partout.
+    """
     if os.name != "nt":
         return None
+    level = max(0, min(100, int(value)))
     try:
         from ctypes import POINTER, c_float, c_int, c_void_p
-        level = max(0, min(100, int(value)))
         found = _endpoint_volume()
-        if not found:
-            return None
-        volume, method = found
-        # IAudioEndpointVolume::SetMasterVolumeLevelScalar(niveau, contexte)
-        if method(volume, 7, c_int, c_float, c_void_p)(volume, level / 100.0, None) != 0:
-            return None
+        if found:
+            volume, method = found
+            # IAudioEndpointVolume::SetMasterVolumeLevelScalar(niveau, contexte)
+            if method(volume, 7, c_int, c_float, c_void_p)(volume, level / 100.0, None) == 0:
+                return level
+        print("Réglage exact du volume refusé, repli sur les touches volume", flush=True)
+    except Exception as exc:
+        print("Réglage exact du volume impossible :", exc, flush=True)
+    try:
+        import ctypes
+        import time as _time
+        def tap(vk):
+            ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+            _time.sleep(0.01)
+        for _ in range(50):
+            tap(0xAE)  # volume -
+        for _ in range(round(level / 2)):
+            tap(0xAF)  # volume +
         return level
     except Exception as exc:
         print("Réglage du volume impossible :", exc, flush=True)

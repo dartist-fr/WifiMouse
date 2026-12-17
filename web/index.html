@@ -332,7 +332,7 @@
         </div>
         <button class="seek" id="m-f5" aria-label="Avancer de 5 s"><svg class="ic"><use href="#i-fwd5"/></svg></button>
       </div>
-      <div class="volrow" id="volrow" hidden>
+      <div class="volrow" id="volrow">
         <svg class="ic"><use href="#i-vol"/></svg>
         <input type="range" id="vol" min="0" max="100" step="1" value="50" aria-label="Volume du PC">
         <span class="volpct" id="volpct">50 %</span>
@@ -1054,7 +1054,6 @@ holdRepeat('#m-vdn', -1);
 function showVolume(v) {
   const row = $('#volrow'), slider = $('#vol');
   if (!row || v === null || v === undefined) return;
-  row.hidden = false;
   if (document.activeElement !== slider) slider.value = v;
   $('#volpct').textContent = Math.round(v) + ' %';
 }
