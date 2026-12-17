@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.10"
+VERSION = "0.4.11"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -381,6 +381,9 @@ def _endpoint_volume():
     return volume, method
 
 
+_last_volume = None  # dernier niveau connu, pour le repli touches volume
+
+
 def get_volume():
     """Volume principal du PC en pourcentage (0-100), ou None si indisponible."""
     if os.name != "nt":
@@ -396,7 +399,9 @@ def get_volume():
         # IAudioEndpointVolume::GetMasterVolumeLevelScalar
         if method(volume, 9, c_int, POINTER(c_float))(volume, byref(level)) != 0:
             return None
-        return max(0, min(100, round(level.value * 100)))
+        global _last_volume
+        _last_volume = max(0, min(100, round(level.value * 100)))
+        return _last_volume
     except Exception as exc:
         print("Lecture du volume impossible :", exc, flush=True)
         return None
@@ -406,8 +411,9 @@ def set_volume(value):
     """Règle le volume principal du PC (0-100 %) ; renvoie le niveau appliqué.
 
     D'abord le réglage exact Windows (COM). Si celui-ci échoue sur ce PC,
-    repli sur les touches volume : descendre à zéro (50 pas de 2 %) puis
-    remonter au niveau demandé — moins élégant, mais ça marche partout.
+    repli sur les touches volume, en ne pressant que l'écart entre le
+    niveau actuel et le niveau demandé (pas de 2 %) : pas de passage par
+    zéro, donc pas de coupure du son.
     """
     if os.name != "nt":
         return None
@@ -419,6 +425,8 @@ def set_volume(value):
             volume, method = found
             # IAudioEndpointVolume::SetMasterVolumeLevelScalar(niveau, contexte)
             if method(volume, 7, c_int, c_float, c_void_p)(volume, level / 100.0, None) == 0:
+                global _last_volume
+                _last_volume = level
                 return level
         print("Réglage exact du volume refusé, repli sur les touches volume", flush=True)
     except Exception as exc:
@@ -430,11 +438,20 @@ def set_volume(value):
             ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
             ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
             _time.sleep(0.01)
-        for _ in range(50):
-            tap(0xAE)  # volume -
-        for _ in range(round(level / 2)):
-            tap(0xAF)  # volume +
-        return level
+        current = get_volume()
+        if current is None:
+            current = _last_volume
+        if current is None:
+            # Niveau actuel inconnu : seul cas où l'on repart de zéro.
+            for _ in range(50):
+                tap(0xAE)  # volume -
+            current = 0
+        steps = round((level - current) / 2)
+        for _ in range(abs(steps)):
+            tap(0xAF if steps > 0 else 0xAE)
+        applied = max(0, min(100, current + steps * 2))
+        globals()["_last_volume"] = applied
+        return applied
     except Exception as exc:
         print("Réglage du volume impossible :", exc, flush=True)
         return None
@@ -612,6 +629,14 @@ def handle(d):
             ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
         elif direction in (-1, 1):
             hotkey(["volup" if direction > 0 else "voldown"])
+        if direction in (-1, 1):
+            # Renvoyer le nouveau niveau pour que la barre du téléphone suive.
+            level = get_volume()
+            if level is None and _last_volume is not None:
+                level = max(0, min(100, _last_volume + direction * 2))
+                globals()["_last_volume"] = level
+            if level is not None:
+                return {"ok": True, "volume": level}
     elif t == "app":
         name = str(d.get("name", ""))[:120]
         entry = load_apps().get(name)  # le téléphone n'envoie qu'un nom, jamais une commande
@@ -766,7 +791,9 @@ async def ws_handler(request):
                     result = await asyncio.to_thread(handle, d)
                 else:
                     result = handle(d)
-                if isinstance(result, dict) and (not result.get("ok") or d.get("t") == "power"):
+                if isinstance(result, dict) and d.get("t") == "volume" and result.get("volume") is not None:
+                    await ws.send_json({"t": "volume", "volume": result["volume"]})
+                elif isinstance(result, dict) and (not result.get("ok") or d.get("t") == "power"):
                     await ws.send_json({"t": "result", "cmd": d.get("t"), **result})
             except Exception as e:  # une commande ratée ne doit pas couper la session
                 print("Erreur commande :", e)
