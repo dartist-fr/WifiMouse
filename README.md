@@ -77,7 +77,7 @@ Onglet **Outils** → « Dicter » : reconnaissance vocale native Android (fran�
 
 Onglet **Outils** → section mise à jour : version actuelle, « Vérifier » (GitHub Releases de `dartist-fr/WifiMouse`), « Mettre à jour » avec confirmation, « Version précédente » pour revenir en arrière. Vérification automatique optionnelle à la connexion.
 
-**Actualiser depuis GitHub** : double-clique `server/actualiser.bat` quand tu veux passer au dernier commit de `main`. Rien ne se fait tout seul. Le fichier arrête le serveur, compare le dernier commit GitHub à celui installé (`server/.installed-commit`), télécharge et applique la mise à jour avec sauvegarde si le repo a changé, puis relance le serveur. Si tu es déjà à jour, il le dit et relance simplement le serveur.
+**Actualiser depuis GitHub** : double-clique `actualiser.bat` quand tu veux passer au dernier commit de `main`. Rien ne se fait tout seul. Le fichier arrête le serveur, compare le dernier commit GitHub à celui installé (`server/.installed-commit`), télécharge et applique la mise à jour avec sauvegarde si le repo a changé, puis relance le serveur. Si tu es déjà à jour, il le dit et relance simplement le serveur.
 
 - Téléchargement de l'archive de la release, vérification SHA-256 quand GitHub fournit l'empreinte, contrôle de syntaxe du nouveau `server/server.py` avant installation.
 - Sauvegarde horodatée dans `backup/` avant remplacement, restauration automatique si l'installation échoue.

@@ -1161,7 +1161,7 @@ async def api_search(request):
 UPDATE_ALLOW_FILES = {
     "server/server.py", "web/index.html", "README.md", "CHANGELOG.md",
     "MUSE.md", "server/requirements.txt", "web/manifest.webmanifest",
-    "web/sw.js", "server/start.bat", "server/start_hidden.vbs", "server/actualiser.bat",
+    "web/sw.js", "server/start.bat", "server/start_hidden.vbs", "actualiser.bat",
     "server/trusted.example.json", "web/icon-192.png",
     "web/icon-512.png", "web/icon-maskable.png", ".gitignore",
 }
@@ -1366,7 +1366,7 @@ def _schedule_restart():
 
 # ---------------- Mise à jour manuelle (actualiser.bat) ----------------
 # Rien ne se fait tout seul : la mise à jour ne part que lorsque
-# l'utilisateur double-clique server/actualiser.bat, qui lance
+# l'utilisateur double-clique actualiser.bat, qui lance
 # « server.py --update-now ». On compare alors le dernier commit de main
 # sur GitHub à celui installé ; s'il a changé, on télécharge l'archive du
 # commit et on l'applique avec sauvegarde. trusted.json et apps.json ne
