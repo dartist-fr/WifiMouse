@@ -71,30 +71,44 @@
   .pn.show { display:block; }
   #p-files.show { display:flex; flex-direction:column; padding:8px 12px; }
 
-  /* Média */
-  .mtop { display:flex; justify-content:space-between; align-items:center; }
-  .mode { position:relative; display:flex; align-items:center; font-size:22px; padding:8px 4px; }
+  /* Média — verre premium bleu nuit, violet et cyan (option A) */
+  .mtop { display:flex; justify-content:space-between; align-items:center; gap:10px;
+    background:linear-gradient(160deg, rgba(38,52,96,.55), rgba(16,22,44,.65));
+    border:1px solid rgba(120,150,255,.28); border-radius:22px; padding:8px 12px;
+    box-shadow:0 8px 28px rgba(40,60,180,.25), inset 0 1px 0 rgba(255,255,255,.08); }
+  .mode { position:relative; display:flex; align-items:center; font-size:20px; padding:8px 4px; color:#eef1ff; }
   .mode select { position:absolute; inset:0; width:100%; opacity:0; font-size:16px; }
-  .tri { border:6px solid transparent; border-top-color:#ccc; margin:8px 0 0 12px; }
-  .mround { display:flex; gap:14px; }
-  .mround button { width:52px; height:52px; border-radius:50%; background:#b0b0b0; color:#1c1c2b;
+  .tri { border:6px solid transparent; border-top-color:#aebaff; margin:8px 0 0 10px; }
+  .mround { display:flex; gap:10px; }
+  .mround button { width:48px; height:48px; border-radius:50%; color:#eef1ff;
+    background:radial-gradient(circle at 35% 30%, rgba(90,110,190,.45), rgba(20,26,52,.75));
+    border:1px solid rgba(140,165,255,.35);
     display:flex; align-items:center; justify-content:center; }
-  .mround button:active { background:#d0d0d0; }
-  .dialwrap { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
-  .seek { width:58px; height:58px; color:#7d7fa3; display:flex; align-items:center; justify-content:center; }
-  .seek svg.ic { width:40px; height:40px; }
+  .mround button:active { background:rgba(110,90,230,.55); }
+  .dialwrap { display:flex; align-items:center; justify-content:space-between; margin-top:16px; }
+  .seek { width:60px; height:60px; border-radius:50%; color:#c9d2ff;
+    background:radial-gradient(circle at 35% 30%, rgba(70,90,170,.4), rgba(14,18,40,.8));
+    border:1px solid rgba(120,150,255,.3);
+    display:flex; align-items:center; justify-content:center; }
+  .seek:active { background:rgba(110,90,230,.5); }
+  .seek svg.ic { width:36px; height:36px; }
   .seek:disabled { opacity:.25; }
-  .dial { position:relative; width:184px; height:184px; border-radius:50%; background:#9d9d9d;
-    box-shadow:0 4px 18px rgba(255,255,255,.07); flex-shrink:0; }
-  .dial button { position:absolute; width:58px; height:58px; color:#1c1c2b; display:flex; align-items:center; justify-content:center; }
-  .dial button:active { background:rgba(0,0,0,.12); border-radius:50%; }
+  .dial { position:relative; width:188px; height:188px; border-radius:50%; flex-shrink:0;
+    background:radial-gradient(circle at 50% 38%, #1c2752 0%, #101736 55%, #0a0f28 100%);
+    border:1px solid rgba(140,120,255,.45);
+    box-shadow:0 0 0 6px rgba(90,70,220,.12), 0 0 34px rgba(110,80,255,.35), 0 0 60px rgba(40,160,255,.18),
+      inset 0 1px 0 rgba(255,255,255,.1); }
+  .dial button { position:absolute; width:58px; height:58px; color:#e8ecff; display:flex; align-items:center; justify-content:center; }
+  .dial button:active { background:rgba(140,120,255,.25); border-radius:50%; }
   .dial button:disabled { opacity:.3; }
   .dial svg.ic { width:26px; height:26px; }
-  .dial .up { top:6px; left:63px; } .dial .dn { bottom:6px; left:63px; }
-  .dial .lf { left:6px; top:63px; } .dial .rt { right:6px; top:63px; }
-  .dial .mid { left:50%; top:50%; transform:translate(-50%,-50%); width:84px; height:84px; border-radius:50%;
-    background:#4a3fa1; color:#ecebff; box-shadow:0 0 0 8px rgba(120,120,175,.45); }
-  .dial .mid:active { background:#5e51c4; }
+  .dial .up { top:6px; left:65px; } .dial .dn { bottom:6px; left:65px; }
+  .dial .lf { left:6px; top:65px; } .dial .rt { right:6px; top:65px; }
+  .dial .mid { left:50%; top:50%; transform:translate(-50%,-50%); width:88px; height:88px; border-radius:50%;
+    background:radial-gradient(circle at 38% 30%, #8a6bff, #5b34e8 60%, #4523c4);
+    color:#fff; border:1px solid rgba(190,170,255,.6);
+    box-shadow:0 0 0 7px rgba(120,90,255,.22), 0 0 30px rgba(130,90,255,.65); }
+  .dial .mid:active { background:radial-gradient(circle at 38% 30%, #9d82ff, #6a42f2 60%, #5129d6); }
   .dial .mid svg.ic { width:38px; height:38px; }
 
   /* Web */

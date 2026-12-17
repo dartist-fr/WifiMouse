@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -180,11 +180,16 @@ def apps_list():
 
 
 def _discover_apps_uncached():
-    """Détecte les raccourcis Windows, dont les PWA Chrome installées."""
+    """Détecte les applis Windows : raccourcis (dont PWA Chrome) + menu Démarrer complet.
+
+    Get-StartApps donne la même liste que la recherche Windows, applis du
+    Microsoft Store comprises, là où les seuls raccourcis .lnk les rataient.
+    """
     if os.name != "nt":
         return []
     script = r'''
 $ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $dirs = @(
   "$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
   "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
@@ -211,16 +216,21 @@ $items = foreach ($file in $files) {
     }
   } catch {}
 }
-ConvertTo-Json -InputObject @($items) -Compress -Depth 3
+$startApps = @(Get-StartApps | ForEach-Object { [pscustomobject]@{ name = $_.Name; appid = $_.AppID } })
+[pscustomobject]@{ shortcuts = @($items); startapps = $startApps } | ConvertTo-Json -Compress -Depth 3
 '''
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-            capture_output=True, text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
         )
         if result.returncode != 0 or not result.stdout.strip():
+            print("Détection des applis : PowerShell a échoué",
+                  (result.stderr or "").strip()[:300], flush=True)
             return []
-        rows = json.loads(result.stdout)
+        data = json.loads(result.stdout)
+        rows = data.get("shortcuts") or [] if isinstance(data, dict) else data
         if isinstance(rows, dict):
             rows = [rows]
         found, seen = [], set()
@@ -244,8 +254,26 @@ ConvertTo-Json -InputObject @($items) -Compress -Depth 3
                 "kind": "chrome_pwa" if is_pwa else "windows",
                 "shortcut": shortcut, "target": target, "arguments": args
             })
+        known = {a["name"].casefold() for a in found}
+        start_rows = data.get("startapps") or [] if isinstance(data, dict) else []
+        if isinstance(start_rows, dict):
+            start_rows = [start_rows]
+        for row in start_rows:
+            name = str(row.get("name") or "").strip()
+            appid = str(row.get("appid") or "").strip()
+            if not name or not appid or name.casefold() in known:
+                continue
+            if name.lower() in {"uninstall", "readme"}:
+                continue
+            known.add(name.casefold())
+            found.append({
+                "id": hashlib.sha256(("startapp|" + appid).encode("utf-8")).hexdigest()[:20],
+                "name": name, "icon": "🖥️", "kind": "startapp",
+                "shortcut": "", "target": "", "arguments": "", "appid": appid,
+            })
         return sorted(found, key=lambda a: a["name"].casefold())
-    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError) as exc:
+        print("Détection des applis impossible :", exc, flush=True)
         return []
 
 
@@ -572,7 +600,9 @@ def handle(d):
     elif t == "app":
         name = str(d.get("name", ""))[:120]
         entry = load_apps().get(name)  # le téléphone n'envoie qu'un nom, jamais une commande
-        if isinstance(entry, dict) and entry.get("kind") in ("windows", "chrome_pwa"):
+        if isinstance(entry, dict) and entry.get("kind") == "startapp" and entry.get("appid"):
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + str(entry["appid"])], shell=False)
+        elif isinstance(entry, dict) and entry.get("kind") in ("windows", "chrome_pwa"):
             shortcut = entry.get("shortcut")
             if shortcut and os.path.isfile(shortcut):
                 os.startfile(shortcut)
@@ -757,7 +787,7 @@ async def api_apps(request):
             while name in apps:
                 name = f"{base} ({n})"
                 n += 1
-        apps[name] = {k: candidate[k] for k in ("id", "icon", "kind", "shortcut", "target", "arguments")}
+        apps[name] = {k: candidate.get(k, "") for k in ("id", "icon", "kind", "shortcut", "target", "arguments", "appid")}
         save_apps(apps)
     elif action == "toggle_favorite":
         name = str(data.get("name", ""))
