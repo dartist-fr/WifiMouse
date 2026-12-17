@@ -110,6 +110,12 @@
     box-shadow:0 0 0 7px rgba(120,90,255,.22), 0 0 30px rgba(130,90,255,.65); }
   .dial .mid:active { background:radial-gradient(circle at 38% 30%, #9d82ff, #6a42f2 60%, #5129d6); }
   .dial .mid svg.ic { width:38px; height:38px; }
+  .volrow { display:flex; align-items:center; gap:12px; margin-top:14px; padding:10px 14px;
+    background:linear-gradient(160deg, rgba(38,52,96,.45), rgba(16,22,44,.55));
+    border:1px solid rgba(120,150,255,.25); border-radius:18px; color:#c9d2ff; }
+  .volrow svg.ic { width:24px; height:24px; flex-shrink:0; }
+  .volrow input[type=range] { flex:1; accent-color:#7a5cff; height:28px; }
+  .volrow .volpct { min-width:44px; text-align:right; font-size:15px; color:#eef1ff; }
 
   /* Web */
   .icgrid { display:grid; grid-template-columns:repeat(6,1fr); justify-items:center; margin-bottom:8px; }
@@ -234,7 +240,8 @@
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
-  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-rew" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></symbol>
   <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
@@ -324,6 +331,11 @@
           <button class="mid" id="m-play" aria-label="Lecture / pause"><svg class="ic"><use href="#i-pp"/></svg></button>
         </div>
         <button class="seek" id="m-f5" aria-label="Avancer de 5 s"><svg class="ic"><use href="#i-fwd5"/></svg></button>
+      </div>
+      <div class="volrow" id="volrow" hidden>
+        <svg class="ic"><use href="#i-vol"/></svg>
+        <input type="range" id="vol" min="0" max="100" step="1" value="50" aria-label="Volume du PC">
+        <span class="volpct" id="volpct">50 %</span>
       </div>
     </div>
 
@@ -559,6 +571,7 @@ function connect() {
       if (localStorage.getItem('wm_upd_auto') === '1' && window.checkUpdate) checkUpdate(false);
       features = d.features || {};
       if (d.brightness !== null && d.brightness !== undefined) localStorage.setItem('wm_brightness', d.brightness);
+      if (d.volume !== null && d.volume !== undefined) showVolume(d.volume);
       if (d.token) localStorage.setItem('wm_token', d.token);
       $('#title').textContent = d.host || 'PC';
       renderApps(d.apps || []);
@@ -567,6 +580,8 @@ function connect() {
       $('#app').style.display = 'flex';
       $('#off').style.display = 'none';
       if ($('#scr').style.display === 'flex') scrCfg(true);
+    } else if (d.t === 'volume') {
+      showVolume(d.volume);
     } else if (d.t === 'result') {
       if (!d.ok) showToast('Refusé par le PC : ' + (d.error || 'erreur'));
       else if (d.cmd === 'power') showToast('Commande envoyée au PC');
@@ -1036,6 +1051,20 @@ function holdRepeat(sel, direction) {
 }
 holdRepeat('#m-vup', 1);
 holdRepeat('#m-vdn', -1);
+function showVolume(v) {
+  const row = $('#volrow'), slider = $('#vol');
+  if (!row || v === null || v === undefined) return;
+  row.hidden = false;
+  if (document.activeElement !== slider) slider.value = v;
+  $('#volpct').textContent = Math.round(v) + ' %';
+}
+let volTimer = null;
+$('#vol').addEventListener('input', e => {
+  const v = Number(e.target.value);
+  $('#volpct').textContent = v + ' %';
+  clearTimeout(volTimer);
+  volTimer = setTimeout(() => send({ t: 'volume_set', value: v }), 60);
+});
 
 // ================= Bureau à distance =================
 const QUAL = [['Bas', 0.35, 45, 8], ['Moyen', 0.5, 55, 12], ['Haut', 0.8, 72, 20]];

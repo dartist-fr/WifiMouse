@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -117,7 +117,7 @@ PORT = 8765
 MAX_TEXT = 10000
 FEATURES = {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS, "input": HAVE_INPUT,
             "presentation": True, "power": os.name == "nt",
-            "update": True, "files": True, "apps": True}
+            "update": True, "files": True, "apps": True, "volume": os.name == "nt"}
 
 
 def format_mac(node):
@@ -338,6 +338,89 @@ def set_brightness(value):
     except Exception as e:
         print("Erreur luminosité :", e)
         return False
+
+def _endpoint_volume():
+    """Interface COM IAudioEndpointVolume du haut-parleur par défaut (Windows)."""
+    import ctypes
+    from ctypes import POINTER, byref, c_float, c_int, c_void_p
+    from ctypes.wintypes import DWORD
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", DWORD), ("Data2", ctypes.c_ushort),
+                    ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+    def guid(text):
+        parts = text.strip("{}").split("-")
+        data4 = bytes.fromhex(parts[3] + parts[4])
+        return GUID(int(parts[0], 16), int(parts[1], 16), int(parts[2], 16),
+                    (ctypes.c_ubyte * 8)(*data4))
+
+    ole32 = ctypes.windll.ole32
+    ole32.CoInitialize(None)
+    enumerator = c_void_p()
+    hr = ole32.CoCreateInstance(
+        byref(guid("{BCDE0395-E52F-467C-8E3D-C54329A3E}")), None, 1,
+        byref(guid("{A95664D2-9614-4F35-A746-DE8DB63617E6}")), byref(enumerator))
+    if hr != 0 or not enumerator:
+        return None
+
+    def method(obj, index, restype, *argtypes):
+        vtable = ctypes.cast(obj, POINTER(POINTER(c_void_p))).contents
+        proto = ctypes.WINFUNCTYPE(restype, c_void_p, *argtypes)
+        return proto(vtable[index])
+
+    device = c_void_p()
+    # IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender=0, eConsole=0)
+    if method(enumerator, 4, c_int, c_int, c_int, POINTER(c_void_p))(enumerator, 0, 0, byref(device)) != 0:
+        return None
+    volume = c_void_p()
+    # IMMDevice::Activate(IID_IAudioEndpointVolume, CLSCTX_ALL=23, NULL)
+    if method(device, 3, c_int, POINTER(GUID), DWORD, c_void_p, POINTER(c_void_p))(
+            device, byref(guid("{5CDF2C82-841E-4546-9722-0CF74078229A}")), 23, None, byref(volume)) != 0:
+        return None
+    return volume, method
+
+
+def get_volume():
+    """Volume principal du PC en pourcentage (0-100), ou None si indisponible."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import byref, c_float, c_int, c_void_p
+        found = _endpoint_volume()
+        if not found:
+            return None
+        volume, method = found
+        level = c_float()
+        # IAudioEndpointVolume::GetMasterVolumeLevelScalar
+        if method(volume, 9, c_int, POINTER(c_float))(volume, byref(level)) != 0:
+            return None
+        return max(0, min(100, round(level.value * 100)))
+    except Exception as exc:
+        print("Lecture du volume impossible :", exc, flush=True)
+        return None
+
+
+def set_volume(value):
+    """Règle le volume principal du PC (0-100 %) ; renvoie le niveau appliqué."""
+    if os.name != "nt":
+        return None
+    try:
+        from ctypes import POINTER, c_float, c_int, c_void_p
+        level = max(0, min(100, int(value)))
+        found = _endpoint_volume()
+        if not found:
+            return None
+        volume, method = found
+        # IAudioEndpointVolume::SetMasterVolumeLevelScalar(niveau, contexte)
+        if method(volume, 7, c_int, c_float, c_void_p)(volume, level / 100.0, None) != 0:
+            return None
+        return level
+    except Exception as exc:
+        print("Réglage du volume impossible :", exc, flush=True)
+        return None
+
 
 
 def trust_new_device():
@@ -709,17 +792,23 @@ async def ws_handler(request):
                     extra = {} if d.get("token") in TRUSTED else {"token": trust_new_device()}
                     ok = True
                     brightness = get_brightness()
+                    volume = await asyncio.to_thread(get_volume)
                     info = server_info()
                     await ws.send_json({"t": "ok", "apps": apps_list(), "host": socket.gethostname(),
                                         "version": VERSION, "mac": info["mac"],
                                         "wol_available": info["wol_available"],
-                                        "brightness": brightness,
+                                        "brightness": brightness, "volume": volume,
                                         # Afficher le réglage dès que le module est disponible.
                                         # La lecture initiale peut échouer sur certains écrans Windows,
                                         # sans que cela signifie que l'écriture est impossible.
                                         "features": dict(FEATURES), **extra})
                 else:
                     await ws.send_json({"t": "bad"})
+                continue
+            if d.get("t") == "volume_set":
+                applied = await asyncio.to_thread(set_volume, clamp_int(d.get("value", 50), 0, 100))
+                if applied is not None:
+                    await ws.send_json({"t": "volume", "volume": applied})
                 continue
             if d.get("t") == "brightness":
                 if HAVE_BRIGHTNESS:
