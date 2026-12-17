@@ -3,23 +3,23 @@ package fr.dartist.wifimouse;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Environment;
-import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
@@ -37,7 +37,6 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -47,7 +46,6 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
@@ -65,8 +63,7 @@ import java.util.Map;
 /**
  * WiFiMouse : découverte des PC du WiFi (broadcast UDP 8766), liste des
  * appareils avec état et Wake-on-LAN, connexion automatique au dernier PC,
- * contrôle via WebView, partage Android natif (SEND / SEND_MULTIPLE) et
- * pont JavaScript pour la dictée vocale et le presse-papiers explicite.
+ * contrôle via WebView et pont JavaScript pour la dictée vocale.
  * Aucune IP à saisir, aucun PIN (réseau local de confiance uniquement).
  */
 public class MainActivity extends Activity {
@@ -86,9 +83,7 @@ public class MainActivity extends Activity {
     private boolean inWebView = false;
     private int scanGeneration = 0;
     private boolean suppressAutoConnect = false;
-    private PendingShare pendingShare = null;
-    private volatile boolean shareCancelled = false;
-    private volatile HttpURLConnection shareConnection = null;
+    private volatile boolean immersive = false;
 
     private static class Device {
         String name;
@@ -104,34 +99,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static class PendingShare {
-        String text = null;
-        final List<Uri> uris = new ArrayList<>();
-        boolean isText() { return uris.isEmpty() && text != null; }
-        String describe() {
-            if (isText()) return "Texte / lien à envoyer";
-            return uris.size() + " fichier(s) à envoyer";
-        }
-    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        pendingShare = parseShareIntent(getIntent());
         showDevices();
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        PendingShare share = parseShareIntent(intent);
-        if (share != null) {
-            pendingShare = share;
-            suppressAutoConnect = true; // l'utilisateur doit choisir le PC de destination
-            showDevices();
-        }
-    }
 
     @Override
     protected void onPause() {
@@ -143,31 +117,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
-    }
-
-    // ---------------- Partage Android natif ----------------
-
-    @SuppressWarnings("deprecation")
-    private PendingShare parseShareIntent(Intent intent) {
-        if (intent == null) return null;
-        String action = intent.getAction();
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-            return null;
-        }
-        PendingShare share = new PendingShare();
-        if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-            ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-            if (uris != null) share.uris.addAll(uris);
-        } else {
-            Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (uri != null) share.uris.add(uri);
-        }
-        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-        if (text == null) text = intent.getStringExtra(Intent.EXTRA_SUBJECT);
-        if (share.uris.isEmpty() && text != null && !text.trim().isEmpty()) {
-            share.text = text;
-        }
-        return (share.isText() || !share.uris.isEmpty()) ? share : null;
     }
 
     // ---------------- Écran « Appareils disponibles » ----------------
@@ -186,7 +135,7 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText(pendingShare != null ? "Envoyer vers…" : "Appareils disponibles");
+        title.setText("Appareils disponibles");
         title.setTextColor(Color.WHITE);
         title.setTextSize(26);
         root.addView(title);
@@ -197,15 +146,6 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(8), 0, dp(8));
         root.addView(status);
 
-        if (pendingShare != null) {
-            TextView banner = new TextView(this);
-            banner.setText("📤 " + pendingShare.describe()
-                    + " — choisis l'ordinateur de destination.");
-            banner.setTextColor(Color.parseColor("#FFD166"));
-            banner.setTextSize(15);
-            banner.setPadding(0, 0, 0, dp(8));
-            root.addView(banner);
-        }
 
         CheckBox autoBox = new CheckBox(this);
         autoBox.setText("Connexion automatique au dernier PC");
@@ -263,14 +203,7 @@ public class MainActivity extends Activity {
         list.setOnItemClickListener((parent, view, position, id) -> {
             Device d = devices.get(position);
             prefs().edit().putString("last_ip", d.ip).putString("last_name", d.name).apply();
-            if (pendingShare != null) {
-                if (!d.online) {
-                    Toast.makeText(this, "Ce PC semble hors ligne : touche « Allumer » "
-                            + "ou choisis un PC en ligne.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                askShareAction(d);
-            } else if (d.online) {
+            if (d.online) {
                 openDevice(d);
             } else {
                 new AlertDialog.Builder(this)
@@ -432,7 +365,7 @@ public class MainActivity extends Activity {
     }
 
     private void maybeAutoConnect() {
-        if (suppressAutoConnect || pendingShare != null || inWebView) return;
+        if (suppressAutoConnect || inWebView) return;
         if (!prefs().getBoolean("auto_connect", true)) return;
         List<Device> online = new ArrayList<>();
         for (Device d : devices) if (d.online) online.add(d);
@@ -445,7 +378,7 @@ public class MainActivity extends Activity {
             status.setText("Connexion automatique à " + target.name + "…");
             final Device chosen = target;
             status.postDelayed(() -> {
-                if (!inWebView && pendingShare == null) openDevice(chosen);
+                if (!inWebView) openDevice(chosen);
             }, 600);
         }
     }
@@ -516,8 +449,7 @@ public class MainActivity extends Activity {
                         if (adapter != null) adapter.notifyDataSetChanged();
                         Toast.makeText(this, device.name + " est réveillé",
                                 Toast.LENGTH_SHORT).show();
-                        if (!inWebView && pendingShare == null) openDevice(device);
-                        else if (pendingShare != null) showDevices();
+                        if (!inWebView) openDevice(device);
                     });
                     return;
                 }
@@ -688,245 +620,13 @@ public class MainActivity extends Activity {
                     for (Device d : devices) if (d.ip.equals(ip)) { known = true; break; }
                     if (!known) devices.add(manual);
                     saveKnownDevices();
-                    if (pendingShare != null) askShareAction(manual);
-                    else openDevice(manual);
+                    openDevice(manual);
                 })
                 .setNegativeButton("Annuler", null)
                 .show();
     }
 
-    // ---------------- Envoi du partage vers le PC ----------------
-
-    private void askShareAction(Device device) {
-        if (pendingShare == null) return;
-        if (pendingShare.isText()) {
-            String[] choices = {"Mettre dans le presse-papiers du PC",
-                    "Ouvrir sur le PC (lien)", "Enregistrer dans Téléchargements/WiFiMouse"};
-            String[] actions = {"clipboard", "open", "save"};
-            new AlertDialog.Builder(this)
-                    .setTitle("Envoyer vers " + device.name)
-                    .setItems(choices, (dlg, which) -> sendShare(device, actions[which], false))
-                    .setNegativeButton("Annuler", null)
-                    .show();
-        } else {
-            String[] choices = {"Enregistrer dans Téléchargements/WiFiMouse",
-                    "Enregistrer et ouvrir sur le PC"};
-            new AlertDialog.Builder(this)
-                    .setTitle("Envoyer vers " + device.name)
-                    .setItems(choices, (dlg, which) -> sendShare(device, "file", which == 1))
-                    .setNegativeButton("Annuler", null)
-                    .show();
-        }
-    }
-
-    private String ensureToken(String ip, boolean forceNew) throws Exception {
-        String key = "token_" + ip;
-        String token = prefs().getString(key, "");
-        if (!token.isEmpty() && !forceNew) return token;
-        HttpURLConnection conn = (HttpURLConnection) new URL(
-                "http://" + ip + ":" + SERVER_PORT + "/api/pair").openConnection();
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(5000);
-        conn.setDoOutput(true);
-        conn.getOutputStream().write("{}".getBytes(StandardCharsets.UTF_8));
-        String body = readBody(conn);
-        if (conn.getResponseCode() != 200) {
-            throw new Exception("appairage refusé (" + conn.getResponseCode() + ")");
-        }
-        token = new JSONObject(body).optString("token", "");
-        if (token.isEmpty()) throw new Exception("jeton vide");
-        prefs().edit().putString(key, token).apply();
-        return token;
-    }
-
-    private String readBody(HttpURLConnection conn) throws Exception {
-        InputStream in = conn.getResponseCode() >= 400
-                ? conn.getErrorStream() : conn.getInputStream();
-        if (in == null) return "";
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            return sb.toString();
-        }
-    }
-
-    private void sendShare(Device device, String action, boolean openAfter) {
-        final PendingShare share = pendingShare;
-        if (share == null) return;
-        shareCancelled = false;
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        box.setPadding(pad, pad, pad, 0);
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        TextView label = new TextView(this);
-        label.setText("Envoi vers " + device.name + "…");
-        box.addView(label);
-        box.addView(bar);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Partage WiFiMouse")
-                .setView(box)
-                .setCancelable(false)
-                .setNegativeButton("Annuler", (dlg, w) -> {
-                    shareCancelled = true;
-                    HttpURLConnection conn = shareConnection;
-                    if (conn != null) conn.disconnect();
-                })
-                .create();
-        dialog.show();
-
-        new Thread(() -> {
-            String error = null;
-            try {
-                String token = ensureToken(device.ip, false);
-                try {
-                    doSendShare(device, share, action, openAfter, token, bar, label);
-                } catch (Exception e) {
-                    if (shareCancelled || e.getMessage() == null
-                            || !e.getMessage().contains("401")) throw e;
-                    // Jeton révoqué côté PC : ré-appairer une fois, puis réessayer.
-                    token = ensureToken(device.ip, true);
-                    doSendShare(device, share, action, openAfter, token, bar, label);
-                }
-            } catch (Exception e) {
-                error = shareCancelled ? "Envoi annulé" : ("Échec : " + e.getMessage());
-            }
-            final String finalError = error;
-            runOnUiThread(() -> {
-                dialog.dismiss();
-                if (finalError == null) {
-                    pendingShare = null;
-                    Toast.makeText(this, "✓ Envoyé à " + device.name,
-                            Toast.LENGTH_LONG).show();
-                    new AlertDialog.Builder(this)
-                            .setTitle("Contenu envoyé")
-                            .setMessage("Le contenu est arrivé sur " + device.name + ".")
-                            .setPositiveButton("Contrôler le PC", (dlg, w) -> openDevice(device))
-                            .setNegativeButton("Rester ici", (dlg, w) -> showDevices())
-                            .show();
-                } else {
-                    Toast.makeText(this, finalError, Toast.LENGTH_LONG).show();
-                }
-            });
-        }).start();
-    }
-
-    private void doSendShare(Device device, PendingShare share, String action,
-                             boolean openAfter, String token,
-                             ProgressBar bar, TextView label) throws Exception {
-        if (share.isText()) {
-            JSONObject payload = new JSONObject();
-            payload.put("text", share.text);
-            payload.put("action", action);
-            HttpURLConnection conn = (HttpURLConnection) new URL(
-                    "http://" + device.ip + ":" + SERVER_PORT + "/api/share").openConnection();
-            shareConnection = conn;
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(15000);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("X-Token", token);
-            conn.getOutputStream().write(payload.toString().getBytes(StandardCharsets.UTF_8));
-            int code = conn.getResponseCode();
-            readBody(conn);
-            if (code != 200) throw new Exception("serveur : " + code);
-            runOnUiThread(() -> bar.setProgress(100));
-            return;
-        }
-        int total = share.uris.size();
-        for (int i = 0; i < total; i++) {
-            if (shareCancelled) throw new Exception("annulé");
-            Uri uri = share.uris.get(i);
-            String name = displayName(uri);
-            long size = displaySize(uri);
-            final int index = i;
-            runOnUiThread(() -> label.setText("Envoi " + (index + 1) + "/" + total
-                    + " : " + name));
-            uploadFile(device, uri, name, size, openAfter, token, sent -> {
-                int pct = size > 0 ? (int) Math.min(100, sent * 100 / size) : 0;
-                runOnUiThread(() -> bar.setProgress(pct));
-            });
-        }
-    }
-
-    private interface ProgressCallback { void onProgress(long sent); }
-
-    private void uploadFile(Device device, Uri uri, String name, long size,
-                            boolean openAfter, String token,
-                            ProgressCallback progress) throws Exception {
-        String boundary = "WiFiMouse" + System.currentTimeMillis();
-        String safeName = name.replace("\"", "_").replace("\n", "_").replace("\r", "_");
-        String mime = getContentResolver().getType(uri);
-        if (mime == null) mime = "application/octet-stream";
-        byte[] header = ("--" + boundary + "\r\n"
-                + "Content-Disposition: form-data; name=\"file\"; filename=\""
-                + safeName + "\"\r\n"
-                + "Content-Type: " + mime + "\r\n\r\n").getBytes(StandardCharsets.UTF_8);
-        byte[] footer = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
-        String url = "http://" + device.ip + ":" + SERVER_PORT + "/api/up"
-                + (openAfter ? "?open=1" : "");
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        shareConnection = conn;
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(120000);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-        conn.setRequestProperty("X-Token", token);
-        if (size >= 0) {
-            conn.setFixedLengthStreamingMode(header.length + size + footer.length);
-        } else {
-            conn.setChunkedStreamingMode(65536);
-        }
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             OutputStream out = conn.getOutputStream()) {
-            if (in == null) throw new Exception("fichier illisible : " + name);
-            out.write(header);
-            byte[] buffer = new byte[65536];
-            long sent = 0;
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                if (shareCancelled) throw new Exception("annulé");
-                out.write(buffer, 0, read);
-                sent += read;
-                progress.onProgress(sent);
-            }
-            out.write(footer);
-            out.flush();
-        }
-        int code = conn.getResponseCode();
-        readBody(conn);
-        if (code != 200) throw new Exception("serveur : " + code + " pour " + name);
-    }
-
-    private String displayName(Uri uri) {
-        try (Cursor cursor = getContentResolver().query(uri,
-                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                String name = cursor.getString(0);
-                if (name != null && !name.isEmpty()) return name;
-            }
-        } catch (Exception ignored) { }
-        String segment = uri.getLastPathSegment();
-        return segment != null && !segment.isEmpty() ? segment : "fichier-partage";
-    }
-
-    private long displaySize(Uri uri) {
-        try (Cursor cursor = getContentResolver().query(uri,
-                new String[]{OpenableColumns.SIZE}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
-                return cursor.getLong(0);
-            }
-        } catch (Exception ignored) { }
-        return -1;
-    }
-
-    // ---------------- Pont JavaScript (dictée / presse-papiers) ----------------
+    // ---------------- Pont JavaScript (dictée) ----------------
 
     public class NativeBridge {
         /** Appelé uniquement sur appui explicite dans l'interface web. */
@@ -935,22 +635,39 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> launchDictation(lang));
         }
 
+        /** Plein écran bureau à distance : barres système masquées,
+         *  paysage verrouillé ; restaure tout à la sortie. */
         @JavascriptInterface
-        public String getClipboardText() {
-            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm == null || !cm.hasPrimaryClip()) return "";
-            ClipData clip = cm.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) return "";
-            CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
-            return text != null ? text.toString() : "";
+        public void setImmersive(boolean on) {
+            runOnUiThread(() -> applyImmersive(on));
         }
+    }
 
-        @JavascriptInterface
-        public void setClipboardText(String text) {
-            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("WiFiMouse", text != null ? text : ""));
+    private void applyImmersive(boolean on) {
+        immersive = on;
+        setRequestedOrientation(on
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = decor.getWindowInsetsController();
+            if (controller == null) return;
+            if (on) {
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
             }
+        } else if (on) {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         }
     }
 
@@ -1082,11 +799,13 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (inWebView) {
+        if (immersive && webView != null) {
+            // Premier retour : sortir du plein écran, rester sur le bureau.
+            webView.evaluateJavascript(
+                    "window.exitScrFullscreen && window.exitScrFullscreen()", null);
+            applyImmersive(false);
+        } else if (inWebView) {
             suppressAutoConnect = true; // retour volontaire : ne pas reconnecter tout seul
-            showDevices();
-        } else if (pendingShare != null) {
-            pendingShare = null;
             showDevices();
         } else {
             super.onBackPressed();

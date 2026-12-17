@@ -115,10 +115,9 @@ except Exception:
 
 PORT = 8765
 MAX_TEXT = 10000
-MAX_CLIPBOARD = 100000
 FEATURES = {"screen": HAVE_SCREEN, "brightness": HAVE_BRIGHTNESS, "input": HAVE_INPUT,
-            "clipboard": True, "presentation": True, "power": os.name == "nt",
-            "share": True, "update": True, "files": True, "apps": True}
+            "presentation": True, "power": os.name == "nt",
+            "update": True, "files": True, "apps": True}
 
 
 def format_mac(node):
@@ -440,97 +439,6 @@ def valid_http_url(u):
     except ValueError:
         return False
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
-
-
-# ---------------- Presse-papiers PC ----------------
-_clipboard_memory = {"text": ""}
-
-
-def clipboard_hash(text):
-    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
-
-
-def _open_clipboard(user32, attempts=10, delay=0.1, sleep=time.sleep):
-    """OpenClipboard échoue si un autre programme tient le presse-papiers
-    un instant (capture, gestionnaire de presse-papiers…) : réessayer
-    brièvement au lieu d'échouer tout de suite."""
-    for i in range(attempts):
-        if user32.OpenClipboard(None):
-            return True
-        if i < attempts - 1:
-            sleep(delay)
-    return False
-
-
-def _win_clipboard_get():
-    import ctypes
-    from ctypes import wintypes
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-    CF_UNICODETEXT = 13
-    user32.GetClipboardData.restype = wintypes.HANDLE
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    if not _open_clipboard(user32):
-        raise OSError("presse-papiers occupé par un autre programme")
-    try:
-        if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
-            return ""
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
-        if not handle:
-            return ""
-        ptr = kernel32.GlobalLock(handle)
-        if not ptr:
-            return ""
-        try:
-            return ctypes.wstring_at(ptr)
-        finally:
-            kernel32.GlobalUnlock(handle)
-    finally:
-        user32.CloseClipboard()
-
-
-def _win_clipboard_set(text):
-    import ctypes
-    from ctypes import wintypes
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-    CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
-    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    data = text.encode("utf-16-le") + b"\x00\x00"
-    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
-    if not handle:
-        raise OSError("allocation presse-papiers impossible")
-    ptr = kernel32.GlobalLock(handle)
-    if not ptr:
-        kernel32.GlobalFree(handle)
-        raise OSError("presse-papiers inaccessible")
-    ctypes.memmove(ptr, data, len(data))
-    kernel32.GlobalUnlock(handle)
-    if not _open_clipboard(user32):
-        kernel32.GlobalFree(handle)
-        raise OSError("presse-papiers occupé par un autre programme")
-    try:
-        user32.EmptyClipboard()
-        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
-            kernel32.GlobalFree(handle)
-            raise OSError("écriture presse-papiers refusée")
-    finally:
-        user32.CloseClipboard()
-
-
-def clipboard_get():
-    """(texte, backend). Hors Windows : mémoire du serveur (documenté, pas un faux succès système)."""
-    if os.name == "nt":
-        return _win_clipboard_get()[:MAX_CLIPBOARD], "windows"
-    return _clipboard_memory["text"], "memory"
-
-
-def clipboard_set(text):
-    text = str(text)[:MAX_CLIPBOARD]
-    if os.name == "nt":
-        _win_clipboard_set(text)
-        return "windows"
-    _clipboard_memory["text"] = text
-    return "memory"
 
 
 # ---------------- Mode présentation ----------------
@@ -935,15 +843,6 @@ def unique(path):
         n += 1
 
 
-def share_dir():
-    """Dossier de réception des partages Android : Téléchargements/WiFiMouse."""
-    base = pathlib.Path.home() / "Downloads"
-    if not base.is_dir():
-        base = pathlib.Path.home()
-    dest = base / "WiFiMouse"
-    dest.mkdir(parents=True, exist_ok=True)
-    return dest
-
 
 def open_path(p):
     if os.name == "nt":
@@ -957,7 +856,9 @@ def open_path(p):
 async def api_up(request):
     check(request)
     raw = request.query.get("path", "")
-    dest = pathlib.Path(raw).expanduser() if raw else share_dir()
+    if not raw:
+        raise web.HTTPBadRequest(text="dossier de destination requis")
+    dest = pathlib.Path(raw).expanduser()
     if not dest.is_dir():
         raise web.HTTPBadRequest()
     saved, paths = [], []
@@ -990,72 +891,6 @@ async def api_open(request):
         raise web.HTTPNotFound()
     open_path(p)
     return web.json_response({"ok": True})
-
-
-# ---------------- Presse-papiers / appairage / partage ----------------
-
-async def api_pair(request):
-    """Émet un jeton pour l'appli Android native (partage, presse-papiers).
-
-    Même modèle de confiance que le WebSocket, sans PIN : tout appareil du
-    réseau local peut obtenir un jeton. Réseau de confiance uniquement.
-    """
-    return web.json_response({"token": trust_new_device(), "name": socket.gethostname(),
-                              "version": VERSION})
-
-
-async def api_clipboard(request):
-    check(request)
-    if request.method == "GET":
-        try:
-            text, backend = await asyncio.to_thread(clipboard_get)
-        except OSError as e:
-            raise web.HTTPServiceUnavailable(text=str(e))
-        return web.json_response({"text": text, "hash": clipboard_hash(text), "backend": backend})
-    data = await request.json()
-    text = str(data.get("text", ""))
-    if len(text) > MAX_CLIPBOARD:
-        raise web.HTTPRequestEntityTooLarge(text="texte trop long")
-    # Anti-doublon : ne pas réécrire un contenu identique (boucles de copie).
-    try:
-        current, _ = await asyncio.to_thread(clipboard_get)
-    except OSError:
-        current = None
-    if current is not None and clipboard_hash(current) == clipboard_hash(text):
-        return web.json_response({"ok": True, "hash": clipboard_hash(text), "unchanged": True})
-    try:
-        backend = await asyncio.to_thread(clipboard_set, text)
-    except OSError as e:
-        raise web.HTTPServiceUnavailable(text=str(e))
-    return web.json_response({"ok": True, "hash": clipboard_hash(text), "backend": backend})
-
-
-async def api_share(request):
-    """Reçoit un texte/lien partagé depuis Android."""
-    check(request)
-    data = await request.json()
-    text = str(data.get("text", ""))[:MAX_CLIPBOARD]
-    action = str(data.get("action", "clipboard"))
-    if action == "prepare":
-        return web.json_response({"ok": True, "dir": str(share_dir())})
-    if not text.strip():
-        raise web.HTTPBadRequest(text="contenu vide")
-    if action == "clipboard":
-        await asyncio.to_thread(clipboard_set, text)
-        return web.json_response({"ok": True, "action": action})
-    if action == "open":
-        if valid_http_url(text.strip()):
-            await asyncio.to_thread(webbrowser.open, text.strip())
-        else:
-            await asyncio.to_thread(clipboard_set, text)
-        return web.json_response({"ok": True, "action": action})
-    if action == "save":
-        dest = share_dir()
-        name = "partage-" + time.strftime("%Y%m%d-%H%M%S") + ".txt"
-        target = unique(dest / name)
-        target.write_text(text, encoding="utf-8")
-        return web.json_response({"ok": True, "action": action, "path": str(target)})
-    raise web.HTTPBadRequest(text="action inconnue")
 
 
 # ---------------- Opérations fichiers ----------------
@@ -1567,10 +1402,6 @@ def make_app():
         web.get("/api/dl", api_dl),
         web.post("/api/up", api_up),
         web.post("/api/open", api_open),
-        web.post("/api/pair", api_pair),
-        web.get("/api/clipboard", api_clipboard),
-        web.post("/api/clipboard", api_clipboard),
-        web.post("/api/share", api_share),
         web.post("/api/file", api_file),
         web.get("/api/search", api_search),
         web.get("/api/update/check", api_update_check),

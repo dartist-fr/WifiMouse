@@ -41,7 +41,8 @@ class TestPureFunctions(unittest.TestCase):
         info = server.server_info()
         self.assertEqual(info["app"], "WiFiMouse")
         self.assertEqual(info["version"], "0.4.0")
-        self.assertIn("clipboard", info["features"])
+        self.assertNotIn("clipboard", info["features"])
+        self.assertNotIn("share", info["features"])
         self.assertEqual(info["wol_available"], bool(info["mac"]))
 
     def test_presentation_keys(self):
@@ -84,15 +85,6 @@ class TestPureFunctions(unittest.TestCase):
         self.assertFalse(server.handle({"t": "inconnu"})["ok"])
         self.assertTrue(server.handle({"t": "present", "a": "next"})["ok"])
         self.assertTrue(server.handle({"t": "present", "a": "laser", "x": 2, "y": -1})["ok"])
-
-    def test_clipboard_memory_backend(self):
-        backend = server.clipboard_set("texte de test")
-        text, backend2 = server.clipboard_get()
-        if backend == "memory":  # hors Windows (CI/headless)
-            self.assertEqual(text, "texte de test")
-            self.assertEqual(backend2, "memory")
-        self.assertEqual(server.clipboard_hash("a"), server.clipboard_hash("a"))
-        self.assertNotEqual(server.clipboard_hash("a"), server.clipboard_hash("b"))
 
     def test_sanitize_and_protected(self):
         self.assertEqual(server.sanitize_name("rapport.pdf"), "rapport.pdf")
@@ -173,17 +165,12 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
         self.root = pathlib.Path(self.tmp.name)
         self._old_trusted_file = server.TRUSTED_FILE
         self._old_apps_file = server.APPS_FILE
-        self._old_share_dir = server.share_dir
         server.TRUSTED_FILE = self.root / "trusted.json"
         server.APPS_FILE = self.root / "apps.json"
         server.APPS_FILE.write_text(json.dumps(
             {"Bloc-notes": "notepad",
              "Chrome": {"cmd": "chrome", "icon": "", "favorite": True}}),
             encoding="utf-8")
-        share = self.root / "partages"
-        share.mkdir()
-        server.share_dir = lambda: share
-        self.share = share
         self.token = "jeton-de-test"
         server.TRUSTED.add(self.token)
         self.client = TestClient(TestServer(server.make_app()))
@@ -195,44 +182,12 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
         server.TRUSTED.discard(self.token)
         server.TRUSTED_FILE = self._old_trusted_file
         server.APPS_FILE = self._old_apps_file
-        server.share_dir = self._old_share_dir
         self.tmp.cleanup()
 
-    async def test_info_and_pair(self):
+    async def test_info(self):
         resp = await self.client.get("/api/info")
         data = await resp.json()
         self.assertEqual(data["version"], "0.4.0")
-        resp = await self.client.post("/api/pair", json={})
-        data = await resp.json()
-        self.assertTrue(data["token"])
-        self.assertIn(data["token"], server.TRUSTED)
-        server.TRUSTED.discard(data["token"])
-
-    async def test_clipboard_requires_token_and_roundtrip(self):
-        resp = await self.client.get("/api/clipboard")
-        self.assertEqual(resp.status, 401)
-        resp = await self.client.post("/api/clipboard", headers=self.hdr,
-                                      json={"text": "copié depuis le téléphone"})
-        self.assertEqual(resp.status, 200)
-        resp = await self.client.get("/api/clipboard", headers=self.hdr)
-        data = await resp.json()
-        if data["backend"] == "memory":
-            self.assertEqual(data["text"], "copié depuis le téléphone")
-        # Anti-doublon
-        resp = await self.client.post("/api/clipboard", headers=self.hdr,
-                                      json={"text": "copié depuis le téléphone"})
-        self.assertTrue((await resp.json()).get("unchanged"))
-
-    async def test_share_text(self):
-        resp = await self.client.post("/api/share", headers=self.hdr,
-                                      json={"text": "https://example.com",
-                                            "action": "save"})
-        data = await resp.json()
-        self.assertTrue(data["ok"])
-        self.assertTrue(pathlib.Path(data["path"]).exists())
-        resp = await self.client.post("/api/share", headers=self.hdr,
-                                      json={"text": "", "action": "save"})
-        self.assertEqual(resp.status, 400)
 
     async def test_files_ops_and_search(self):
         (self.root / "rapport-final.txt").write_text("contenu", encoding="utf-8")
@@ -272,15 +227,25 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
             "action": "delete", "path": str(pathlib.Path.home()), "confirm": True})
         self.assertEqual(resp.status, 403)
 
-    async def test_upload_to_share_dir(self):
+    async def test_upload_requires_explicit_path(self):
         form = FormData()
         form.add_field("file", b"photo fictive", filename="photo.jpg",
                        content_type="image/jpeg")
         resp = await self.client.post("/api/up", headers=self.hdr, data=form)
+        self.assertEqual(resp.status, 400)  # plus de dossier par défaut
+
+    async def test_upload_to_explicit_path(self):
+        dest = self.root / "reception"
+        dest.mkdir()
+        form = FormData()
+        form.add_field("file", b"photo fictive", filename="photo.jpg",
+                       content_type="image/jpeg")
+        resp = await self.client.post("/api/up", headers=self.hdr, data=form,
+                                      params={"path": str(dest)})
         data = await resp.json()
         self.assertEqual(data["saved"], ["photo.jpg"])
-        self.assertTrue((self.share / "photo.jpg").exists())
-        self.assertEqual(data["paths"], [str(self.share / "photo.jpg")])
+        self.assertTrue((dest / "photo.jpg").exists())
+        self.assertEqual(data["paths"], [str(dest / "photo.jpg")])
 
     async def test_apps_favorite_sort_and_toggle(self):
         resp = await self.client.get("/api/apps", headers=self.hdr)
@@ -379,19 +344,3 @@ class TestManualUpdate(unittest.TestCase):
                     state_file=state)
             self.assertEqual(server.installed_commit(state), self.SHA_A)
 
-
-class TestClipboardOpenRetry(unittest.TestCase):
-    def test_retries_until_clipboard_free(self):
-        calls = {"n": 0}
-        class FakeUser32:
-            def OpenClipboard(self, _):
-                calls["n"] += 1
-                return calls["n"] >= 3
-        self.assertTrue(server._open_clipboard(FakeUser32(), attempts=5, delay=0, sleep=lambda s: None))
-        self.assertEqual(calls["n"], 3)
-
-    def test_gives_up_after_attempts(self):
-        class FakeUser32:
-            def OpenClipboard(self, _):
-                return False
-        self.assertFalse(server._open_clipboard(FakeUser32(), attempts=3, delay=0, sleep=lambda s: None))

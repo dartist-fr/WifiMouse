@@ -1,6 +1,6 @@
 # WiFi Mouse
 
-Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackpad, clics, clavier, commandes multimédia, lanceur d'applications, bureau à distance, transfert de fichiers, mode présentation, dictée vocale, presse-papiers partagé, partage Android natif et réveil du PC (Wake-on-LAN). Version 0.4.0 — voir `CHANGELOG.md` et `RAPPORT.md`.
+Pilote ton PC Windows depuis ton téléphone via le même réseau Wi-Fi : trackpad, clics, clavier, commandes multimédia, lanceur d'applications, bureau à distance, transfert de fichiers, mode présentation, dictée vocale et réveil du PC (Wake-on-LAN). Version 0.4.0 — voir `CHANGELOG.md` et `RAPPORT.md`.
 
 ## Installation
 
@@ -25,7 +25,7 @@ Pour lancer WiFiMouse manuellement avec une fenêtre de diagnostic, utilise touj
 - Bouton central : maintenir puis glisser vers le haut ou le bas pour faire défiler ; un appui simple envoie un clic milieu.
 - Menu > Réglages : vitesse du curseur, vitesse de défilement, toucher-pour-cliquer, vibration au clic, inversion du défilement et luminosité de l'écran (si le PC et son écran la prennent en charge).
 - **Connexion automatique** : si le dernier PC utilisé (ou le seul PC en ligne) répond, l'appli Android s'y connecte toute seule. Case à cocher sur l'écran des appareils pour désactiver ; le bouton retour ramène toujours à la liste sans reconnecter.
-- Bureau à distance : nécessite `mss` et `Pillow`.
+- Bureau à distance : nécessite `mss` et `Pillow`. Le bouton plein écran de sa barre d'outils met l'image du PC en vrai plein écran sur le téléphone (barres système masquées, paysage verrouillé, ratio conservé) ; le petit bouton flottant ou le bouton retour Android en sort.
 
 ## Lanceur d'applications
 
@@ -52,18 +52,6 @@ Installe WiFiMouse comme **application** depuis le menu d'installation de Chrome
 2. **Windows** : Gestionnaire de périphériques → carte réseau → Gestion de l'alimentation → cocher « Autoriser ce périphérique à sortir l'ordinateur du mode veille » et « Autoriser uniquement un paquet magique… » ; onglet Avancé → « Wake on Magic Packet » activé.
 3. **Démarrage rapide** : le désactiver (Options d'alimentation) : avec lui, l'arrêt complet est une veille hybride qui bloque souvent le réveil.
 4. **Réseau** : le réveil classique exige en général un câble Ethernet. Le Wake-on-Wireless-LAN (Wi-Fi) n'est supporté que par certaines cartes et rarement depuis l'arrêt complet. Depuis la veille prolongée (hibernation), le réveil dépend du matériel et n'est pas garanti. Le téléphone et le PC doivent être sur le même réseau local.
-
-## Presse-papiers partagé
-
-Onglet **Outils** : rien n'est transmis sans appui explicite (pas de synchronisation en arrière-plan, conformément aux restrictions Android).
-
-- « Presse-papiers du téléphone » lit le presse-papiers Android (via l'appli native), puis « Envoyer au PC » le met dans le presse-papiers Windows (Ctrl+V pour coller).
-- « Récupérer depuis le PC » affiche le texte du PC, « Copier sur le téléphone » le copie côté Android.
-- Une empreinte SHA-256 évite les doublons et les boucles de copie. Limite : 100 000 caractères, texte/liens uniquement.
-
-## Envoyer du contenu depuis Android (partage natif)
-
-Dans n'importe quelle application : **Partager → WiFiMouse** (photos, vidéos, documents, fichiers, liens, texte, envois multiples). Choisis ensuite le PC de destination, puis l'action : enregistrer dans `Téléchargements/WiFiMouse`, enregistrer et ouvrir sur le PC, ou pour un texte/lien : presse-papiers, ouverture ou enregistrement. Progression et annulation sont affichées ; les gros fichiers sont envoyés en streaming.
 
 ## Mode présentation
 
@@ -107,7 +95,7 @@ WiFi Mouse est conçu pour un réseau local de confiance, **sans PIN** : tout ap
 
 Le trafic local HTTP/WebSocket n'est pas chiffré : évite les réseaux publics ou partagés.
 
-Concrètement, le modèle sans PIN signifie qu'un appareil du réseau local peut obtenir un jeton (connexion WebSocket ou `POST /api/pair`), lire/écrire le presse-papiers du PC, parcourir et modifier ses fichiers, lancer des applications du lanceur et demander veille/redémarrage/arrêt (avec confirmation côté client et serveur, mais sans authentification forte). C'est un choix assumé pour un Wi-Fi personnel de confiance ; si ce modèle ne convient pas, il faudra ajouter un appairage avec code/PIN — voir les pistes dans `RAPPORT.md`. Les commandes système sont limitées à une liste blanche fixe, les URLs ouvertes sont limitées à http/https, les noms de fichiers sont assainis et les chemins système (racines, dossier personnel, fichiers du serveur) sont protégés contre renommage/suppression.
+Concrètement, le modèle sans PIN signifie qu'un appareil du réseau local peut obtenir un jeton (connexion WebSocket), parcourir et modifier ses fichiers, lancer des applications du lanceur et demander veille/redémarrage/arrêt (avec confirmation côté client et serveur, mais sans authentification forte). C'est un choix assumé pour un Wi-Fi personnel de confiance ; si ce modèle ne convient pas, il faudra ajouter un appairage avec code/PIN — voir les pistes dans `RAPPORT.md`. Les commandes système sont limitées à une liste blanche fixe, les URLs ouvertes sont limitées à http/https, les noms de fichiers sont assainis et les chemins système (racines, dossier personnel, fichiers du serveur) sont protégés contre renommage/suppression.
 
 ## Dépendances
 
