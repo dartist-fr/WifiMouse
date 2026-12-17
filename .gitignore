@@ -20,3 +20,4 @@ android/app/src/main/res/mipmap-xxxhdpi/*.png
 backup/
 .update-tmp-*/
 server/backup/
+server/.installed-commit

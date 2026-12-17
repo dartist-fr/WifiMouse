@@ -77,6 +77,8 @@ Onglet **Outils** → « Dicter » : reconnaissance vocale native Android (fran�
 
 Onglet **Outils** → section mise à jour : version actuelle, « Vérifier » (GitHub Releases de `dartist-fr/WifiMouse`), « Mettre à jour » avec confirmation, « Version précédente » pour revenir en arrière. Vérification automatique optionnelle à la connexion.
 
+**Mise à jour automatique à chaque commit** : au démarrage puis toutes les heures, le serveur compare le dernier commit de la branche `main` sur GitHub au commit installé (noté dans `server/.installed-commit`). Si le repo a changé, il télécharge l'archive du nouveau commit, l'applique avec sauvegarde et protections ci-dessous, puis redémarre tout seul. Au tout premier lancement, il note simplement le commit actuel sans rien appliquer. Pour désactiver : variable d'environnement `WIFIMOUSE_AUTO_UPDATE=0`.
+
 - Téléchargement de l'archive de la release, vérification SHA-256 quand GitHub fournit l'empreinte, contrôle de syntaxe du nouveau `server/server.py` avant installation.
 - Sauvegarde horodatée dans `backup/` avant remplacement, restauration automatique si l'installation échoue.
 - `server/trusted.json`, `server/apps.json`, `server/logs/` et les configurations personnelles ne sont **jamais** écrasés. Seuls les fichiers du programme (liste blanche) sont remplacés.

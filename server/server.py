@@ -1364,6 +1364,71 @@ def _schedule_restart():
     threading.Thread(target=restart, daemon=True).start()
 
 
+# ---------------- Mise à jour automatique (chaque commit sur main) ----------------
+# Le serveur suit la branche main du repo : au démarrage puis toutes les
+# heures, il compare le dernier commit GitHub à celui installé. S'il a
+# changé, il télécharge l'archive du commit, l'applique avec la même
+# sauvegarde/protection que la mise à jour manuelle, puis redémarre.
+# trusted.json et apps.json ne sont jamais écrasés. Désactivable avec la
+# variable d'environnement WIFIMOUSE_AUTO_UPDATE=0.
+AUTO_UPDATE_INTERVAL = 3600  # secondes entre deux vérifications
+INSTALLED_COMMIT_FILE = SERVER_DIR / ".installed-commit"
+
+
+def _github_main_commit():
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/commits/main",
+        headers={"Accept": "application/vnd.github+json",
+                 "User-Agent": "WiFiMouse/" + VERSION})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    sha = str(data.get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("réponse GitHub illisible (sha absent)")
+    return sha
+
+
+def installed_commit(path=INSTALLED_COMMIT_FILE):
+    try:
+        sha = pathlib.Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def auto_update_once(fetch_commit=_github_main_commit, download=_download,
+                     apply_zip=apply_update_zip, state_file=INSTALLED_COMMIT_FILE):
+    """Une vérification. Retourne (action, sha) :
+    "initialise" premier lancement, on note le commit sans rien appliquer ;
+    "a-jour" rien à faire ; "mis-a-jour" archive appliquée, redémarrage requis.
+    """
+    sha = fetch_commit()
+    current = installed_commit(state_file)
+    if current is None:
+        pathlib.Path(state_file).write_text(sha + "\n", encoding="utf-8")
+        return ("initialise", sha)
+    if current == sha:
+        return ("a-jour", sha)
+    blob = download(f"https://codeload.github.com/{GITHUB_REPO}/zip/{sha}")
+    apply_zip(blob)
+    pathlib.Path(state_file).write_text(sha + "\n", encoding="utf-8")
+    return ("mis-a-jour", sha)
+
+
+def auto_update_loop(interval=AUTO_UPDATE_INTERVAL):
+    while True:
+        try:
+            action, sha = auto_update_once()
+            if action == "mis-a-jour":
+                print(f"Mise à jour automatique installée (commit {sha[:7]}), redémarrage…")
+                _schedule_restart()
+                return
+        except Exception as e:  # hors ligne, GitHub injoignable, archive refusée…
+            print(f"Mise à jour automatique : vérification impossible ({e}), nouvel essai dans {interval // 60} min.")
+        time.sleep(interval)
+
+
 async def api_update_check(request):
     check(request)
     try:
@@ -1534,6 +1599,9 @@ if __name__ == "__main__":
         print("  Bureau à distance désactivé : pip install mss pillow")
     print("=" * 44)
     threading.Thread(target=discovery_loop, daemon=True).start()
+    if os.environ.get("WIFIMOUSE_AUTO_UPDATE", "1") != "0":
+        threading.Thread(target=auto_update_loop, daemon=True).start()
+        print("  Mise à jour automatique : suit chaque commit de main sur GitHub.")
     try:
         web.run_app(app, host="0.0.0.0", port=PORT, print=None)
     except OSError as e:

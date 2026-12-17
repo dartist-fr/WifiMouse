@@ -317,3 +317,64 @@ class TestEndpoints(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAutoUpdate(unittest.TestCase):
+    SHA_A = "a" * 40
+    SHA_B = "b" * 40
+
+    def test_first_run_records_commit_without_applying(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = pathlib.Path(td) / ".installed-commit"
+            applied = []
+            action, sha = server.auto_update_once(
+                fetch_commit=lambda: self.SHA_A,
+                download=lambda url: b"",
+                apply_zip=lambda blob: applied.append(blob),
+                state_file=state)
+            self.assertEqual((action, sha), ("initialise", self.SHA_A))
+            self.assertEqual(applied, [])
+            self.assertEqual(server.installed_commit(state), self.SHA_A)
+
+    def test_up_to_date_does_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = pathlib.Path(td) / ".installed-commit"
+            state.write_text(self.SHA_A + "\n", encoding="utf-8")
+            action, _ = server.auto_update_once(
+                fetch_commit=lambda: self.SHA_A,
+                download=lambda url: self.fail("téléchargement inattendu"),
+                apply_zip=lambda blob: self.fail("application inattendue"),
+                state_file=state)
+            self.assertEqual(action, "a-jour")
+
+    def test_new_commit_downloads_applies_and_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = pathlib.Path(td) / ".installed-commit"
+            state.write_text(self.SHA_A + "\n", encoding="utf-8")
+            seen = {}
+            def fake_download(url):
+                seen["url"] = url
+                return b"zip"
+            def fake_apply(blob):
+                seen["blob"] = blob
+                return (["server/server.py"], pathlib.Path(td))
+            action, sha = server.auto_update_once(
+                fetch_commit=lambda: self.SHA_B,
+                download=fake_download, apply_zip=fake_apply, state_file=state)
+            self.assertEqual((action, sha), ("mis-a-jour", self.SHA_B))
+            self.assertTrue(seen["url"].endswith("/zip/" + self.SHA_B))
+            self.assertEqual(seen["blob"], b"zip")
+            self.assertEqual(server.installed_commit(state), self.SHA_B)
+
+    def test_failed_apply_keeps_old_commit(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = pathlib.Path(td) / ".installed-commit"
+            state.write_text(self.SHA_A + "\n", encoding="utf-8")
+            def bad_apply(blob):
+                raise ValueError("archive refusée")
+            with self.assertRaises(ValueError):
+                server.auto_update_once(
+                    fetch_commit=lambda: self.SHA_B,
+                    download=lambda url: b"zip", apply_zip=bad_apply,
+                    state_file=state)
+            self.assertEqual(server.installed_commit(state), self.SHA_A)
