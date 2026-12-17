@@ -285,41 +285,38 @@ public class MainActivity extends Activity {
     }
 
     private void checkAppUpdate(boolean manual) {
+        // Sans l'API GitHub, limitée à 60 requêtes/heure/IP sans compte :
+        // la page /releases/latest redirige vers /releases/tag/vX.Y.Z, et
+        // l'APK de la release a un nom prévisible.
         new Thread(() -> {
             try {
                 HttpURLConnection conn = (HttpURLConnection) new URL(
-                        "https://api.github.com/repos/dartist-fr/WifiMouse/releases/latest").openConnection();
+                        "https://github.com/dartist-fr/WifiMouse/releases/latest")
+                        .openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("User-Agent", "WiFiMouse-Android");
-                StringBuilder body = new StringBuilder();
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) body.append(line);
+                conn.getResponseCode();
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                String version = "";
+                if (location != null) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("/releases/tag/v([0-9]+(?:\\.[0-9]+)*)$")
+                            .matcher(location);
+                    if (m.find()) version = m.group(1);
                 }
-                JSONObject release = new JSONObject(body.toString());
-                String latest = release.optString("tag_name", "").replaceFirst("^v", "");
-                String apkUrl = "";
-                JSONArray assets = release.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject asset = assets.getJSONObject(i);
-                        if (asset.optString("name", "").endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url", "");
-                            break;
-                        }
-                    }
-                }
-                final String version = latest;
-                final String url = apkUrl;
+                final String latest = version;
+                final String url = latest.isEmpty() ? ""
+                        : "https://github.com/dartist-fr/WifiMouse/releases/download/v"
+                                + latest + "/WiFiMouse-v" + latest + ".apk";
                 runOnUiThread(() -> {
-                    if (!version.isEmpty() && !url.isEmpty()
-                            && compareVersions(version, currentVersion()) > 0) {
+                    if (!latest.isEmpty()
+                            && compareVersions(latest, currentVersion()) > 0) {
                         new AlertDialog.Builder(this)
                                 .setTitle("Mise à jour disponible")
-                                .setMessage("WiFiMouse v" + version + " est disponible "
+                                .setMessage("WiFiMouse v" + latest + " est disponible "
                                         + "(version actuelle : v" + currentVersion() + ").")
                                 .setPositiveButton("Installer", (dlg, w) -> downloadAndInstall(url))
                                 .setNegativeButton("Plus tard", null)
