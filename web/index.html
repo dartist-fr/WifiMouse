@@ -843,9 +843,12 @@ kbin.addEventListener('input', e => {
   if (v.length === 0 || (!e.isComposing && v.length > 80)) kbReset();
 });
 kbin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); hot('enter'); } });
-// garder le clavier ouvert quand on touche un bouton
+// garder le clavier ouvert quand on touche un bouton ; pour l'onglet
+// clavier, empêcher aussi le vol de focus, sinon le clic voit le champ
+// déjà défocalisé et rouvre le clavier au lieu de le fermer
 document.addEventListener('pointerdown', e => {
-  if (document.activeElement === kbin && e.target.closest('button') && !e.target.closest('#tabs')) e.preventDefault();
+  if (document.activeElement === kbin && e.target.closest('button')
+      && (!e.target.closest('#tabs') || e.target.closest('[data-t="kb"]'))) e.preventDefault();
 }, true);
 
 // ================= Trackpad =================
