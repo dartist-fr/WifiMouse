@@ -890,6 +890,9 @@ pad.addEventListener('touchstart', e => {
       lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
     if (secondTap) {
       cancelPendingTap();
+      // envoyer d'abord le clic du premier toucher, sinon le PC ne voit
+      // qu'un seul clic (le deuxième) au lieu d'un double-clic
+      send({ t: 'click', b: 'left' }); buzz();
       dragActive = true;
       send({ t: 'down', b: 'left' });
       lastTapAt = 0; lastTapPos = null;
