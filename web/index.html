@@ -602,6 +602,7 @@ let SSENS = parseFloat(localStorage.getItem('wm_ssens') || '1');
 let TAP_CLICK = localStorage.getItem('wm_tapclick') !== '0';
 let HAPTIC = localStorage.getItem('wm_haptic') !== '0';
 let INVERT_SCROLL = localStorage.getItem('wm_invscroll') === '1';
+let DBL_DELAY = parseInt(localStorage.getItem('wm_dblclick') || '400', 10);
 const buzz = () => { if (HAPTIC && navigator.vibrate) navigator.vibrate(10); };
 
 $('#h-back').onclick = disconnect;
@@ -625,6 +626,7 @@ function settings() {
     };
     mk('Vitesse du curseur', 'wm_sens', 0.5, 4, 0.1, SENS, v => SENS = v);
     mk('Vitesse du défilement', 'wm_ssens', 0.4, 3, 0.1, SSENS, v => SSENS = v);
+    mk('Délai du double-clic (ms)', 'wm_dblclick', 150, 700, 10, DBL_DELAY, v => DBL_DELAY = v);
     if (features.brightness) {
       const current = parseInt(localStorage.getItem('wm_brightness') || '70', 10);
       mk('Luminosité de l’écran du PC', 'wm_brightness', 0, 100, 1, current, v => send({ t: 'brightness', value: v }));
@@ -856,7 +858,7 @@ const pad = $('#pad');
 let last = null, moved = false, tStart = 0, maxF = 0, accX = 0, accY = 0, accS = 0, total = 0, raf = 0;
 let pendingTap = null, lastTapAt = 0, lastTapPos = null, dragActive = false;
 let padTouchStart = null;
-const TAP_DELAY = 280, DOUBLE_TAP_DISTANCE = 80;
+const DOUBLE_TAP_DISTANCE = 80; // délai double-clic réglable : DBL_DELAY
 const center = t => {
   let x = 0, y = 0;
   for (const p of t) { x += p.clientX; y += p.clientY; }
@@ -884,7 +886,7 @@ pad.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
     const p = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     moved = false; tStart = Date.now(); total = 0; maxF = 1;
-    const secondTap = TAP_CLICK && lastTapAt > 0 && (tStart - lastTapAt <= TAP_DELAY) &&
+    const secondTap = TAP_CLICK && lastTapAt > 0 && (tStart - lastTapAt <= DBL_DELAY) &&
       lastTapPos && Math.hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) <= DOUBLE_TAP_DISTANCE;
     if (secondTap) {
       cancelPendingTap();
@@ -925,7 +927,7 @@ function finishPadTouch(e) {
     pendingTap = setTimeout(() => {
       send({ t: 'click', b: 'left' }); buzz();
       pendingTap = null; lastTapAt = 0; lastTapPos = null;
-    }, TAP_DELAY);
+    }, DBL_DELAY);
   } else if (maxF === 2 && !moved && Date.now() - tStart < 250) {
     cancelPendingTap();
     lastTapAt = 0; lastTapPos = null;

@@ -21,7 +21,7 @@ cp ../web/icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 cp ../web/icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
 "$BT/aapt2" compile --dir app/src/main/res -o "$WORK/res.zip"
 # aapt2 seul exige l'attribut package (Gradle l'injecte via namespace)
-sed 's|<manifest |<manifest package="fr.dartist.wifimouse" android:versionCode="18" android:versionName="0.4.13" |' \
+sed 's|<manifest |<manifest package="fr.dartist.wifimouse" android:versionCode="19" android:versionName="0.4.14" |' \
   app/src/main/AndroidManifest.xml > "$WORK/AndroidManifest.xml"
 "$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$ANDROID_JAR" \
   --manifest "$WORK/AndroidManifest.xml" \
