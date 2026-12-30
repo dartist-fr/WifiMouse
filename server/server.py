@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.18"
+VERSION = "0.4.19"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -404,12 +404,14 @@ def _endpoint_volume():
                     (ctypes.c_ubyte * 8)(*data4))
 
     ole32 = ctypes.windll.ole32
-    ole32.CoInitialize(None)
+    # MTA : les appels viennent de threads de travail, pas du thread principal.
+    ole32.CoInitializeEx(None, 0x0)
     enumerator = c_void_p()
     hr = ole32.CoCreateInstance(
-        byref(guid("{BCDE0395-E52F-467C-8E3D-C54329A3E}")), None, 1,
+        byref(guid("{BCDE0395-E52F-467C-8E3D-C54329A3E}")), None, 23,
         byref(guid("{A95664D2-9614-4F35-A746-DE8DB63617E6}")), byref(enumerator))
     if hr != 0 or not enumerator:
+        print("Volume COM : CoCreateInstance hr=", hex(hr & 0xFFFFFFFF), flush=True)
         return None
 
     def method(obj, index, restype, *argtypes):
@@ -418,13 +420,17 @@ def _endpoint_volume():
         return proto(vtable[index])
 
     device = c_void_p()
-    # IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender=0, eConsole=0)
-    if method(enumerator, 4, c_int, c_int, c_int, POINTER(c_void_p))(enumerator, 0, 0, byref(device)) != 0:
+    # IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender=0, eMultimedia=1)
+    hr = method(enumerator, 4, c_int, c_int, c_int, POINTER(c_void_p))(enumerator, 0, 1, byref(device))
+    if hr != 0:
+        print("Volume COM : GetDefaultAudioEndpoint hr=", hex(hr & 0xFFFFFFFF), flush=True)
         return None
     volume = c_void_p()
     # IMMDevice::Activate(IID_IAudioEndpointVolume, CLSCTX_ALL=23, NULL)
-    if method(device, 3, c_int, POINTER(GUID), DWORD, c_void_p, POINTER(c_void_p))(
-            device, byref(guid("{5CDF2C82-841E-4546-9722-0CF74078229A}")), 23, None, byref(volume)) != 0:
+    hr = method(device, 3, c_int, POINTER(GUID), DWORD, c_void_p, POINTER(c_void_p))(
+            device, byref(guid("{5CDF2C82-841E-4546-9722-0CF74078229A}")), 23, None, byref(volume))
+    if hr != 0:
+        print("Volume COM : Activate hr=", hex(hr & 0xFFFFFFFF), flush=True)
         return None
     return volume, method
 
@@ -782,7 +788,7 @@ async def sync_loop(ws):
     last_volume = None
     last_brightness = None
     while not ws.closed:
-        await asyncio.sleep(2)
+        await asyncio.sleep(1)
         try:
             volume = await asyncio.to_thread(get_volume)
             if volume is not None and volume != last_volume:
