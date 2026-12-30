@@ -501,11 +501,14 @@ public class MainActivity extends Activity {
             adapter.notifyDataSetChanged();
             if (!finished) {
                 status.setText("Appareil trouvé, recherche en cours…");
+                // Connexion immédiate si c'est le dernier PC utilisé, sans
+                // attendre la fin des 3 s de recherche.
+                maybeAutoConnect(true);
                 return;
             }
             if (anyOnline) {
                 status.setText("Touche un appareil pour le contrôler. Appui long : oublier.");
-                maybeAutoConnect();
+                maybeAutoConnect(false);
             } else if (!devices.isEmpty()) {
                 status.setText("Aucun PC en ligne. « Allumer » tente un réveil réseau "
                         + "(Wake-on-LAN) si le PC le permet.");
@@ -516,7 +519,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void maybeAutoConnect() {
+    private void maybeAutoConnect(boolean early) {
         if (suppressAutoConnect || inWebView) return;
         if (!prefs().getBoolean("auto_connect", true)) return;
         List<Device> online = new ArrayList<>();
@@ -525,13 +528,13 @@ public class MainActivity extends Activity {
         String last = prefs().getString("last_ip", "");
         Device target = null;
         for (Device d : online) if (d.ip.equals(last)) target = d;
-        if (target == null && online.size() == 1) target = online.get(0);
+        if (target == null && !early && online.size() == 1) target = online.get(0);
         if (target != null) {
             status.setText("Connexion automatique à " + target.name + "…");
             final Device chosen = target;
             status.postDelayed(() -> {
                 if (!inWebView) openDevice(chosen);
-            }, 600);
+            }, 150);
         }
     }
 
