@@ -560,6 +560,8 @@ function connect() {
       if ($('#scr').style.display === 'flex') scrCfg(true);
     } else if (d.t === 'volume') {
       showVolume(d.volume);
+    } else if (d.t === 'brightness') {
+      if (d.brightness !== null && d.brightness !== undefined) localStorage.setItem('wm_brightness', d.brightness);
     } else if (d.t === 'result') {
       if (!d.ok) showToast('Refusé par le PC : ' + (d.error || 'erreur'));
       else if (d.cmd === 'power') showToast('Commande envoyée au PC');

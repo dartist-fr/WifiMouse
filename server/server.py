@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.17"
+VERSION = "0.4.18"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -330,6 +330,7 @@ def get_brightness():
 
 
 _gamma_original = None
+_last_brightness = None  # dernière valeur demandée, négative si mode Dimmer
 
 
 def _set_gamma_scale(scale):
@@ -373,7 +374,9 @@ def _set_gamma_scale(scale):
 def set_brightness(value):
     """0 à 100 : luminosité matérielle. En dessous de 0 (jusqu'à -80) :
     matériel au minimum + assombrissement logiciel façon Dimmer."""
+    global _last_brightness
     value = max(-80, min(100, int(value)))
+    _last_brightness = value
     ok = True
     if HAVE_BRIGHTNESS:
         try:
@@ -773,11 +776,37 @@ async def stream_screen(ws, cfg):
 
 # ---------------- WebSocket ----------------
 
+async def sync_loop(ws):
+    """Renvoie au téléphone le volume et la luminosité quand ils changent
+    sur le PC (touches du clavier, réglages Windows...)."""
+    last_volume = None
+    last_brightness = None
+    while not ws.closed:
+        await asyncio.sleep(2)
+        try:
+            volume = await asyncio.to_thread(get_volume)
+            if volume is not None and volume != last_volume:
+                last_volume = volume
+                await ws.send_json({"t": "volume", "volume": volume})
+            brightness = await asyncio.to_thread(get_brightness)
+            if brightness is not None and brightness != last_brightness:
+                last_brightness = brightness
+                if _last_brightness is not None and _last_brightness < 0 and brightness == 0:
+                    continue  # mode Dimmer : garder la valeur négative côté téléphone
+                if _last_brightness is not None and _last_brightness < 0 and brightness > 0:
+                    await asyncio.to_thread(set_brightness, brightness)  # sort du Dimmer
+                await ws.send_json({"t": "brightness", "brightness": brightness})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
     await ws.prepare(request)
     ok = False
-    task, cfg = None, {"s": 0.5, "q": 55, "fps": 10}
+    task, sync_task, cfg = None, None, {"s": 0.5, "q": 55, "fps": 10}
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -804,6 +833,8 @@ async def ws_handler(request):
                                         # La lecture initiale peut échouer sur certains écrans Windows,
                                         # sans que cela signifie que l'écriture est impossible.
                                         "features": dict(FEATURES), **extra})
+                    if sync_task is None or sync_task.done():
+                        sync_task = asyncio.create_task(sync_loop(ws))
                 else:
                     await ws.send_json({"t": "bad"})
                 continue
@@ -845,6 +876,8 @@ async def ws_handler(request):
     finally:
         if task:
             task.cancel()
+        if sync_task:
+            sync_task.cancel()
     return ws
 
 
