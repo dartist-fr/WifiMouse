@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 from aiohttp import web, WSMsgType
 
-VERSION = "0.4.16"
+VERSION = "0.4.17"
 GITHUB_REPO = "dartist-fr/WifiMouse"
 
 try:
@@ -329,15 +329,60 @@ def get_brightness():
         return None
 
 
-def set_brightness(value):
-    if not HAVE_BRIGHTNESS:
+_gamma_original = None
+
+
+def _set_gamma_scale(scale):
+    """Assombrit l'écran par logiciel (rampe gamma Windows), façon Dimmer.
+
+    scale 1.0 = normal, 0.2 = très sombre. La rampe d'origine est gardée
+    pour être restaurée dès que scale revient à 1.
+    """
+    global _gamma_original
+    if os.name != "nt":
         return False
     try:
-        sbc.set_brightness(max(0, min(100, int(value))), display=0)
-        return True
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        hdc = user32.GetDC(None)
+        if not hdc:
+            return False
+        try:
+            ramp_type = wintypes.WORD * 768
+            if _gamma_original is None:
+                original = ramp_type()
+                if gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(original)):
+                    _gamma_original = list(original)
+            if scale >= 0.999:
+                if _gamma_original is not None:
+                    ramp = ramp_type(*_gamma_original)
+                    return bool(gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(ramp)))
+                return True
+            base = _gamma_original or [i * 257 for i in range(256)] * 3
+            ramp = ramp_type(*[max(0, min(65535, int(v * scale))) for v in base])
+            return bool(gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(ramp)))
+        finally:
+            user32.ReleaseDC(None, hdc)
     except Exception as e:
-        print("Erreur luminosité :", e)
+        print("Erreur assombrissement logiciel :", e)
         return False
+
+
+def set_brightness(value):
+    """0 à 100 : luminosité matérielle. En dessous de 0 (jusqu'à -80) :
+    matériel au minimum + assombrissement logiciel façon Dimmer."""
+    value = max(-80, min(100, int(value)))
+    ok = True
+    if HAVE_BRIGHTNESS:
+        try:
+            sbc.set_brightness(max(0, value), display=0)
+        except Exception as e:
+            print("Erreur luminosité :", e)
+            ok = False
+    scale = 1.0 if value >= 0 else (100 + value) / 100
+    return _set_gamma_scale(scale) and ok
 
 def _endpoint_volume():
     """Interface COM IAudioEndpointVolume du haut-parleur par défaut (Windows)."""

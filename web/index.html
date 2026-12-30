@@ -629,7 +629,7 @@ function settings() {
     mk('Délai du double-clic (ms)', 'wm_dblclick', 150, 700, 10, DBL_DELAY, v => DBL_DELAY = v);
     if (features.brightness) {
       const current = parseInt(localStorage.getItem('wm_brightness') || '70', 10);
-      mk('Luminosité de l’écran du PC', 'wm_brightness', 0, 100, 1, current, v => send({ t: 'brightness', value: v }));
+      mk('Luminosité du PC (sous 0 = extra sombre)', 'wm_brightness', -80, 100, 1, current, v => send({ t: 'brightness', value: v }));
     }
     const mkCheck = (label, key, val, apply) => {
       const d = document.createElement('div'); d.className = 'sset';
